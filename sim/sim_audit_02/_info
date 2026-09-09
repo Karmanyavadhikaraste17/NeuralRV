@@ -1,0 +1,850 @@
+m255
+K4
+z2
+13
+!s112 1.1
+!i10d 8192
+!i10e 25
+!i10f 100
+cModel Technology
+Z0 dC:/recent project/recent project/Pipeline/riscv_soc/sim
+valu
+Z1 !s110 1788811637
+!i10b 1
+!s100 bn?RZdKe?F>Rbz55D2zFW1
+I:YnTd[1E=]5X^Sl[?WJ8U3
+Z2 VDg1SIo80bB@j0V0VzS_@n1
+R0
+Z3 w1787686774
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\alu.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\alu.v
+L0 4
+Z4 OV;L;10.5b;63
+r1
+!s85 0
+31
+Z5 !s108 1788811637.000000
+Z6 !s107 tb_soc_top_pipeline.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\uart.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\timer.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\tb_data_mem_axi_slave_burst.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\soc_top.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\soc_top_pipeline.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\seg7_driver.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\rst_sync.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\reg_file.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\npu_systolic_array.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\mul_div_unit.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\l1_icache.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\l1_dcache.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\imm_gen.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\imem.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\imem_axi_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\gpio.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\gpio_axi_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\fpga_top.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\fpga_top_pipeline.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\data_mem.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\data_mem_axi_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\csr.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\cpu_core.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\cpu_core_pipeline.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\control_unit.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\branch_predictor.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4lite_master_bridge.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4lite_interconnect.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4lite_data_master.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_uart_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_timer_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_seg7_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_npu_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_interconnect.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_imem_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_gpio_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_dmem_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_data_master.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\alu.v|
+Z7 !s90 -work|sim_audit_02|C:\recent project\recent project\Pipeline\riscv_soc\rtl\alu.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_data_master.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_dmem_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_gpio_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_imem_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_interconnect.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_npu_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_seg7_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_timer_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_uart_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4lite_data_master.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4lite_interconnect.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4lite_master_bridge.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\branch_predictor.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\control_unit.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\cpu_core_pipeline.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\cpu_core.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\csr.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\data_mem_axi_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\data_mem.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\fpga_top_pipeline.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\fpga_top.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\gpio_axi_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\gpio.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\imem_axi_slave.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\imem.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\imm_gen.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\l1_dcache.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\l1_icache.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\mul_div_unit.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\npu_systolic_array.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\reg_file.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\rst_sync.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\seg7_driver.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\soc_top_pipeline.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\soc_top.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\tb_data_mem_axi_slave_burst.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\timer.v|C:\recent project\recent project\Pipeline\riscv_soc\rtl\uart.v|tb_soc_top_pipeline.v|
+!i113 1
+Z8 o-work sim_audit_02
+Z9 tCvgOpt 0
+vaxi4_data_master
+R1
+!i10b 1
+!s100 ESomMm:L55nROoA_gHA]l0
+IHGU;8H>064EG6LY:149Eg0
+R2
+R0
+w1787836917
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_data_master.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_data_master.v
+L0 1
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vaxi4_dmem_slave
+R1
+!i10b 1
+!s100 MPiW<bPXH2<XgFWJNcG>j3
+I`@2i>7k<G^TcQ9G[<0[M>3
+R2
+R0
+w1788003793
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_dmem_slave.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_dmem_slave.v
+L0 7
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vaxi4_gpio_slave
+R1
+!i10b 1
+!s100 @FXoJL1UAmDj?Z8?]Rb6T2
+I<^b_nGLPmJ?fEbfe[FK?O1
+R2
+R0
+w1788003821
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_gpio_slave.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_gpio_slave.v
+L0 7
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vaxi4_imem_slave
+R1
+!i10b 1
+!s100 6LQV[MOWH[2GL:CPc<[aN1
+IZzE^=LcBW;<A>V3HBRgY^3
+R2
+R0
+w1788003673
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_imem_slave.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_imem_slave.v
+L0 7
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vaxi4_interconnect
+R1
+!i10b 1
+!s100 c>DT6Chm^SJKKCEXEZ=E60
+Ih;2`Ji0ZFN8_k8@5f?;8e2
+R2
+R0
+w1788789535
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_interconnect.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_interconnect.v
+L0 1
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vaxi4_npu_slave
+R1
+!i10b 1
+!s100 hfi?8NeoNW[<lY[`l^J>N0
+IaBVYHTdIMQfBIe?:ef7CP2
+R2
+R0
+w1788766122
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_npu_slave.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_npu_slave.v
+L0 20
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vaxi4_seg7_slave
+R1
+!i10b 1
+!s100 GD[JoDjeQKIgJkFUJIM>;0
+I?OcZ8^jX1OMhaFHQzh=;D2
+R2
+R0
+w1788766020
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_seg7_slave.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_seg7_slave.v
+L0 7
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vaxi4_timer_slave
+R1
+!i10b 1
+!s100 3KKaFJ;f4O:^>G7nC@GdF1
+I?W;4ImB]K:lEoaMBd3XfK3
+R2
+R0
+Z10 w1787836954
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_timer_slave.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_timer_slave.v
+L0 1
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vaxi4_uart_slave
+R1
+!i10b 1
+!s100 0zcT`2e4]i=e`Cf3JC]zA0
+I<oCOd=k_NB^HUE^d]WgUz3
+R2
+R0
+R10
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_uart_slave.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4_uart_slave.v
+L0 1
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vaxi4lite_data_master
+R1
+!i10b 1
+!s100 1LLZG8M^`e_;U90iEI0FF1
+I0@C3fCSMn@PhUDFi1Q?la0
+R2
+R0
+Z11 w1787806568
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4lite_data_master.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4lite_data_master.v
+L0 11
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vaxi4lite_interconnect
+R1
+!i10b 1
+!s100 alMM;cK>?U3EYhU2J1Bki0
+I]hK=e33mWD[UOKJj7M?N82
+R2
+R0
+R11
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4lite_interconnect.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4lite_interconnect.v
+Z12 L0 17
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vaxi4lite_master_bridge
+R1
+!i10b 1
+!s100 g8TOFVZ;7>z@=]gHmjnLe1
+IMjNQARA>UL=D5GRF6V;WO1
+R2
+R0
+Z13 w1787806557
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4lite_master_bridge.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\axi4lite_master_bridge.v
+L0 24
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vbranch_predictor
+R1
+!i10b 1
+!s100 [ncP=nYUSHQ7CE=ANYh2h1
+I>Ne0?b3TRRI]HC??ZO0>R0
+R2
+R0
+w1788029333
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\branch_predictor.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\branch_predictor.v
+L0 1
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vcontrol_unit
+R1
+!i10b 1
+!s100 1X9cn];ce@E]D@M6G7Ae@0
+IYM3@<2_?gKl6UOl]Y1IC62
+R2
+R0
+w1788192589
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\control_unit.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\control_unit.v
+L0 6
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vcpu_core
+R1
+!i10b 1
+!s100 WJRcaVa<2M`[:oU[Ki9IG3
+IA;7lI>eQ_>W>1`GNQPm1a0
+R2
+R0
+R3
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\cpu_core.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\cpu_core.v
+Z14 L0 22
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vcpu_core_pipeline
+R1
+!i10b 1
+!s100 h1NZ:3ZHQe8IeF2XWAfcc0
+I^DJ1>Lg:i:9gYU5z8d`MA1
+R2
+R0
+w1788773768
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\cpu_core_pipeline.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\cpu_core_pipeline.v
+L0 4
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vcsr
+R1
+!i10b 1
+!s100 Gz[:maQiFk[D@ZelXR>5_2
+I<Im>KNZjoigW0C]:fSf2;3
+R2
+R0
+w1788192512
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\csr.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\csr.v
+L0 5
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vdata_mem
+R1
+!i10b 1
+!s100 ;<N;AEGQQBWPI1DlHFao=0
+I>]gbSdH?XU;RfMVdTILHL2
+R2
+R0
+w1787836601
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\data_mem.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\data_mem.v
+L0 8
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vdata_mem_axi_slave
+R1
+!i10b 1
+!s100 ahP3]7VlTO>5JC[c=Zz>X2
+IROk[:mo`<DVf?zW`:LjgD2
+R2
+R0
+w1788806403
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\data_mem_axi_slave.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\data_mem_axi_slave.v
+L0 27
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vfpga_top
+R1
+!i10b 1
+!s100 OXPQaT^UTi9jU1?a^5]>f2
+ILbaOOa;WG0V;>olYK^^M^3
+R2
+R0
+Z15 w1787722458
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\fpga_top.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\fpga_top.v
+L0 13
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vfpga_top_pipeline
+R1
+!i10b 1
+!s100 z=]J0XETFki;C:oBC6]Ak3
+IXE8I_DiiU=e`X:RY[C2350
+R2
+R0
+w1788811323
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\fpga_top_pipeline.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\fpga_top_pipeline.v
+L0 8
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vgpio
+R1
+!i10b 1
+!s100 QI0:mPRW]T9ZFlJYL2J2A1
+Izz9d`9;[>5>6N_2bhDg?92
+R2
+R0
+R15
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\gpio.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\gpio.v
+L0 15
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vgpio_axi_slave
+R1
+!i10b 1
+!s100 B:Ld9jFkCRK[bhTOYbL4g3
+IKJ69knG@agiT47aD5UXXa3
+R2
+R0
+R15
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\gpio_axi_slave.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\gpio_axi_slave.v
+Z16 L0 12
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vimem
+R1
+!i10b 1
+!s100 0ZeC4P:J:Qg:XId=OKYHn3
+I=oPh2bV^dBGL1hG_:m1Ih1
+R2
+R0
+R3
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\imem.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\imem.v
+R16
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vimem_axi_slave
+R1
+!i10b 1
+!s100 o71F?J:V34Z_K:L3NG5T41
+I<^[nUlTMVC:<89cQ=I[<b3
+R2
+R0
+R3
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\imem_axi_slave.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\imem_axi_slave.v
+L0 10
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vimm_gen
+R1
+!i10b 1
+!s100 ]dDfXOC06>JzHS3?<3VTl1
+I9gMc=d95JGeFm[BZNk>Kc2
+R2
+R0
+w1788192611
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\imm_gen.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\imm_gen.v
+L0 4
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vl1_dcache
+R1
+!i10b 1
+!s100 SjFT3]h@l<?3kHg[=imP93
+IjQVG2T88VeGH]W<XXWz:83
+R2
+R0
+w1788772784
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\l1_dcache.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\l1_dcache.v
+L0 5
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vl1_icache
+R1
+!i10b 1
+!s100 h4]li4mg`X;W7KgDhXb9^0
+IOi9QWCnRa=]CIXY_KEACo2
+R2
+R0
+w1788029379
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\l1_icache.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\l1_icache.v
+L0 3
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vmul_div_unit
+R1
+!i10b 1
+!s100 QkO2W?o8ndT?M7T<UDSN61
+IjzN880klC5D2A?zfzY81h0
+R2
+R0
+w1788029403
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\mul_div_unit.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\mul_div_unit.v
+L0 3
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vnpu_systolic_array
+R1
+!i10b 1
+!s100 2aQ@<UOkj8XjW7>zMWY3m3
+ITm2Se512T>b]9^n8T8NDj0
+R2
+R0
+w1788811544
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\npu_systolic_array.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\npu_systolic_array.v
+L0 8
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vreg_file
+R1
+!i10b 1
+!s100 L[e5[jPXR[gIGN<@297Zd0
+IkWUDiAH4G1GbRW:`DYlVo0
+R2
+R0
+R3
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\reg_file.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\reg_file.v
+L0 4
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vrst_sync
+R1
+!i10b 1
+!s100 PTo7z3Xc`SLNXUAMHzG?`2
+IS?b0n8FU8nJMP;nC9J3e63
+R2
+R0
+w1787836952
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\rst_sync.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\rst_sync.v
+L0 1
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vseg7_driver
+R1
+!i10b 1
+!s100 ]`j?IoBSj`H7:8LG7n=?50
+IX0KXGfgBoHaDOBT[1JI>92
+R2
+R0
+w1788765992
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\seg7_driver.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\seg7_driver.v
+L0 18
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vsoc_top
+R1
+!i10b 1
+!s100 Xjo<K>^Ud<C<hMe3gdJR?0
+IkjOX4QKi=Z3LW<[mNPLWF0
+R2
+R0
+R13
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\soc_top.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\soc_top.v
+L0 25
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vsoc_top_pipeline
+R1
+!i10b 1
+!s100 1g[AXm@3e=7DWUo13kYg33
+I3IHLk`QP[W;zcJf0i>L670
+R2
+R0
+w1788785749
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\soc_top_pipeline.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\soc_top_pipeline.v
+R14
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vtb_data_mem_axi_slave_burst
+R1
+!i10b 1
+!s100 e>D=kMFDgHiYibS]bDX5T3
+IbTmK23FWJha828@MZih<;1
+R2
+R0
+R11
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\tb_data_mem_axi_slave_burst.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\tb_data_mem_axi_slave_burst.v
+R12
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vtb_soc_top_pipeline
+R1
+!i10b 1
+!s100 C;eIiXMoEieiaHkHWjNLm1
+I^C_03naFh;m_4d2Q=MRzH3
+R2
+R0
+w1788811548
+8tb_soc_top_pipeline.v
+Ftb_soc_top_pipeline.v
+R16
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vtimer
+R1
+!i10b 1
+!s100 _A`WbKBGjLFQkzAM1>KFA3
+I3z`jkzWAmicIlNW4S;hbZ1
+R2
+R0
+w1787836936
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\timer.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\timer.v
+L0 1
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9
+vuart
+R1
+!i10b 1
+!s100 KClQ2HO6hZ[kQiT?W3Q8F2
+ITPT=C[S@2inBFoW6Si0KK0
+R2
+R0
+w1788194379
+8C:\recent project\recent project\Pipeline\riscv_soc\rtl\uart.v
+FC:\recent project\recent project\Pipeline\riscv_soc\rtl\uart.v
+L0 1
+R4
+r1
+!s85 0
+31
+R5
+R6
+R7
+!i113 1
+R8
+R9

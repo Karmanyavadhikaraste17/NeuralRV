@@ -1,0 +1,41 @@
+// -----------------------------------------------------------------------
+// fpga_top.v - top-level wrapper for real hardware.
+//
+// Maps physical FPGA pins onto the SoC's generic gpio_pins bus:
+//   gpio_pins[3:0] -> 4 onboard LEDs        (outputs, set by firmware)
+//   gpio_pins[8]   -> sensor / switch input (input, read by firmware)
+// All other gpio_pins[] bits are left unconnected (available for you to
+// wire to more LEDs, buttons, or a digital sensor as needed).
+//
+// Example: Digilent Basys3 (Artix-7, 100 MHz clock, active-low btn rst).
+// See constraints/basys3.xdc for the matching pin assignments.
+// -----------------------------------------------------------------------
+module fpga_top (
+    input  wire clk_100mhz,
+    input  wire btn_rst_n,       // active-low reset button
+    output wire [3:0] led,       // physical LEDs
+    input  wire sensor_in        // digital sensor / switch input
+);
+    wire [31:0] gpio_pins;
+
+    // Drive the LED bits from the GPIO bus, tri-state everything else the
+    // firmware doesn't claim as output.
+    assign led = gpio_pins[3:0];
+
+    // Feed the sensor pin into bit 8 of the GPIO bus. Since bit 8 is left
+    // as an input by firmware (DIR bit = 0), the top-level drives it and
+    // the peripheral's tristate driver for that bit stays high-Z.
+    assign gpio_pins[8] = sensor_in;
+
+    // Leave unused bits floating (they read whatever the peripheral
+    // synchronizer samples, harmless if firmware never sets DIR for them).
+
+    soc_top #(
+        .FIRMWARE_HEX("program.hex")
+    ) u_soc (
+        .clk(clk_100mhz),
+        .rst_n(btn_rst_n),
+        .gpio_pins(gpio_pins)
+    );
+
+endmodule

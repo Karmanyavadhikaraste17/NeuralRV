@@ -1,0 +1,12 @@
+sim/work/
+sim/transcript
+sim/*.wlf
+sim/*.txt
+sw/*.elf
+sw/*.bin
+quartus_proj/output_files/
+db/
+incremental_db/
+toolchain/
+work/
+*.pyc
