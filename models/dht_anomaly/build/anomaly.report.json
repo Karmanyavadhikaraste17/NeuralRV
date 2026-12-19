@@ -1,0 +1,81 @@
+{
+ "name": "anomaly",
+ "arena_bytes": 20,
+ "naive_bytes": 20,
+ "params": 306,
+ "macs": 288,
+ "const_bytes": 450,
+ "layers": [
+  {
+   "i": 0,
+   "op": "fc",
+   "name": "/fc1/Gemm",
+   "out": [
+    1,
+    1,
+    16
+   ],
+   "wbits": 8,
+   "offset": 0
+  },
+  {
+   "i": 1,
+   "op": "fc",
+   "name": "/fc2/Gemm",
+   "out": [
+    1,
+    1,
+    2
+   ],
+   "wbits": 8,
+   "offset": 16
+  }
+ ],
+ "tiling": [
+  {
+   "name": "/fc1/Gemm",
+   "op": "fc",
+   "M": 1,
+   "O": 16,
+   "K": 16,
+   "macs": 256,
+   "launches": 16,
+   "util": 1.0,
+   "staged_bytes": 320,
+   "ws_staged_bytes": 320,
+   "weight_bytes": 256,
+   "tiles": 16,
+   "resident_tiles": 62,
+   "fits_one_buffer": true,
+   "on_npu": true
+  },
+  {
+   "name": "/fc2/Gemm",
+   "op": "fc",
+   "M": 1,
+   "O": 2,
+   "K": 16,
+   "macs": 32,
+   "launches": 4,
+   "util": 0.5,
+   "staged_bytes": 80,
+   "ws_staged_bytes": 80,
+   "weight_bytes": 32,
+   "tiles": 4,
+   "resident_tiles": 62,
+   "fits_one_buffer": true,
+   "on_npu": true
+  }
+ ],
+ "notes": [],
+ "early_exit": null,
+ "input": {
+  "scale": 1.0,
+  "zp": 0,
+  "shape": [
+   1,
+   1,
+   16
+  ]
+ }
+}

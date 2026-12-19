@@ -1,0 +1,63 @@
+# NeuralRV Arduino platform (RV32IM_Zicsr, DE2-115)
+# Specification: https://arduino.github.io/arduino-cli/latest/platform-specification/
+name=NeuralRV RISC-V Boards
+version=0.1.0
+
+# ---------------------------------------------------------------- toolchain --
+# Default: riscv-none-elf-* from PATH (xPack). Override in platform.local.txt, e.g.
+#   compiler.path=C:/xpack-riscv-none-elf-gcc-14.2.0-3/bin/
+#   compiler.prefix=riscv64-unknown-elf-
+compiler.path=
+compiler.prefix=riscv-none-elf-
+compiler.c.cmd={compiler.prefix}gcc
+compiler.cpp.cmd={compiler.prefix}g++
+compiler.ar.cmd={compiler.prefix}ar
+compiler.size.cmd={compiler.prefix}size
+tools.python.cmd=python3
+tools.python.cmd.windows=python
+
+compiler.arch=-march=rv32im_zicsr -mabi=ilp32
+compiler.sdk.includes="-I{build.core.path}/sdk/include"
+compiler.defines=-DNRV_CLK_HZ={build.f_cpu} -DNRV_UART_BAUD=115200UL -DARDUINO={runtime.ide.version} -DARDUINO_{build.board} -DARDUINO_ARCH_{build.arch}
+compiler.common.flags={compiler.arch} -Os -g -ffunction-sections -fdata-sections -fno-common -Wall -Wextra -Wno-unused-parameter {build.libc_specs}
+compiler.c.flags=-c {compiler.common.flags} -std=gnu11
+compiler.cpp.flags=-c {compiler.common.flags} -std=gnu++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit
+compiler.S.flags=-c {compiler.arch} -g -x assembler-with-cpp
+compiler.ldflags={compiler.arch} {build.libc_specs} -nostartfiles -nostdlib++ -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,-u,_start "-T{build.core.path}/sdk/ld/neuralrv.ld"
+build.libc_specs=--specs=nano.specs
+
+# Extra flags users may set in boards.local.txt / --build-property
+compiler.c.extra_flags=
+compiler.cpp.extra_flags=
+compiler.S.extra_flags=
+compiler.c.elf.extra_flags=
+build.extra_flags=
+
+# ------------------------------------------------------------------ recipes --
+recipe.c.o.pattern="{compiler.path}{compiler.c.cmd}" {compiler.c.flags} {compiler.defines} {compiler.c.extra_flags} {build.extra_flags} {includes} {compiler.sdk.includes} "{source_file}" -o "{object_file}"
+recipe.cpp.o.pattern="{compiler.path}{compiler.cpp.cmd}" {compiler.cpp.flags} {compiler.defines} {compiler.cpp.extra_flags} {build.extra_flags} {includes} {compiler.sdk.includes} "{source_file}" -o "{object_file}"
+recipe.S.o.pattern="{compiler.path}{compiler.c.cmd}" {compiler.S.flags} {compiler.defines} {compiler.S.extra_flags} {includes} {compiler.sdk.includes} "{source_file}" -o "{object_file}"
+recipe.ar.pattern="{compiler.path}{compiler.ar.cmd}" rcs "{archive_file_path}" "{object_file}"
+
+# Two-pass link: generates the DMEM initialiser (IMEM is fetch-only on NeuralRV)
+recipe.c.combine.pattern="{tools.python.cmd}" "{runtime.platform.path}/tools/nrv_link.py" --cc "{compiler.path}{compiler.cpp.cmd}" --asflags "{compiler.arch}" --out "{build.path}/{build.project_name}.elf" -- {compiler.ldflags} {compiler.c.elf.extra_flags} {object_files} -Wl,--start-group "{archive_file_path}" -lc -lm -lgcc -Wl,--end-group
+
+recipe.objcopy.hex.pattern=
+recipe.output.tmp_file={build.project_name}.imem.hex
+recipe.output.save_file={build.project_name}.{build.variant}.imem.hex
+
+recipe.size.pattern="{compiler.path}{compiler.size.cmd}" -A "{build.path}/{build.project_name}.elf"
+recipe.size.regex=^(?:\.text)\s+([0-9]+).*
+recipe.size.regex.data=^(?:\.dmem_init|\.tdata|\.bss|\.tbss_space)\s+([0-9]+).*
+
+# ------------------------------------------------------------------- upload --
+# JTAG: copies <sketch>.imem.hex to the Quartus project's IMEM init file, runs
+# quartus_cdb --update_mif + quartus_asm, then quartus_pgm (USB-Blaster).
+tools.nrv_jtag.upload.params.verbose=
+tools.nrv_jtag.upload.params.quiet=
+tools.nrv_jtag.upload.pattern="{tools.python.cmd}" "{runtime.platform.path}/tools/flash_jtag.py" --hex "{build.path}/{build.project_name}.imem.hex" --project "{upload.quartus_project}"
+
+# UART: NeuralRV boot protocol v2 (ack + CRC32), see tools/flash_uart.py
+tools.nrv_uart.upload.params.verbose=-v
+tools.nrv_uart.upload.params.quiet=
+tools.nrv_uart.upload.pattern="{tools.python.cmd}" "{runtime.platform.path}/tools/flash_uart.py" "{serial.port}" "{build.path}/{build.project_name}.bin" --baud 115200 {upload.verbose}

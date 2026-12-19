@@ -1,0 +1,32 @@
+# NeuralRV Arduino boards
+menu.clock=System clock
+menu.upload_method=Upload method
+menu.libc=C library
+
+de2_115.name=NeuralRV on Terasic DE2-115
+de2_115.build.core=neuralrv
+de2_115.build.variant=de2_115
+de2_115.build.board=NEURALRV_DE2_115
+de2_115.build.mcu=rv32im_zicsr
+de2_115.upload.maximum_size=32768
+de2_115.upload.maximum_data_size=32768
+de2_115.upload.quartus_project={runtime.platform.path}/../../../../synth/NeuralRV_DE2_115
+
+de2_115.menu.clock.25m=25 MHz (ALTPLL, synth/NeuralRV_DE2_115.qsf default)
+de2_115.menu.clock.25m.build.f_cpu=25000000UL
+de2_115.menu.clock.12m5=12.5 MHz (older CLOCK_50/4 top)
+de2_115.menu.clock.12m5.build.f_cpu=12500000UL
+de2_115.menu.clock.50m=50 MHz
+de2_115.menu.clock.50m.build.f_cpu=50000000UL
+
+de2_115.menu.upload_method.jtag=JTAG (Quartus: update IMEM init + program .sof)
+de2_115.menu.upload_method.jtag.upload.tool=nrv_jtag
+de2_115.menu.upload_method.jtag.upload.protocol=jtag
+de2_115.menu.upload_method.uart=UART bootloader (needs RTL boot support)
+de2_115.menu.upload_method.uart.upload.tool=nrv_uart
+de2_115.menu.upload_method.uart.upload.protocol=serial
+
+de2_115.menu.libc.newlib=newlib-nano (xPack riscv-none-elf-gcc)
+de2_115.menu.libc.newlib.build.libc_specs=--specs=nano.specs
+de2_115.menu.libc.picolibc=picolibc
+de2_115.menu.libc.picolibc.build.libc_specs=--specs=picolibc.specs -DPICOLIBC_INTEGER_PRINTF_SCANF

@@ -1,0 +1,14 @@
+{
+ "//": "adaptive core on GF180MCU (gf180mcuC, 7-track 5V0 cells at 3.3 V nominal corner per PDK config), 50 MHz",
+ "_PDK": "gf180mcuC",
+ "_SCL": "gf180mcu_fd_sc_mcu7t5v0",
+ "VERILOG_DEFINES": [
+  "NRV_ASIC",
+  "NRV_ICG_GF180"
+ ],
+ "RT_MAX_LAYER": "Metal4",
+ "FP_SIZING": "relative",
+ "FP_CORE_UTIL": 45,
+ "PL_TARGET_DENSITY_PCT": 55,
+ "DRT_ANTENNA_REPAIR_ITERS": 1
+}

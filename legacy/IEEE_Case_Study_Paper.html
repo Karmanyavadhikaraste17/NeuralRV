@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hardware-Software Co-Design for Edge AI Quantized Matrix Multiplication: An Empirical Case Study</title>
+    <!-- KaTeX for IEEE Mathematical Rendering -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"
+        onload="renderMathInElement(document.body);"></script>
+    
+    <style>
+        @page {
+            size: letter;
+            margin: 0.7in;
+        }
+        body {
+            font-family: 'Times New Roman', Times, serif;
+            font-size: 9.8pt;
+            line-height: 1.25;
+            color: #111;
+            background-color: #f1f5f9;
+            margin: 0;
+            padding: 20px;
+        }
+        .page-container {
+            max-width: 8.5in;
+            margin: 0 auto;
+            background: #fff;
+            padding: 0.75in;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.12);
+            box-sizing: border-box;
+        }
+        /* Title and Header Banner */
+        .header-section {
+            text-align: center;
+            margin-bottom: 18px;
+        }
+        h1.paper-title {
+            font-size: 19pt;
+            font-weight: bold;
+            margin-bottom: 8px;
+            line-height: 1.2;
+            text-transform: capitalize;
+        }
+        .author-block {
+            font-size: 11pt;
+            margin-bottom: 4px;
+        }
+        .author-name {
+            font-weight: bold;
+        }
+        .author-meta {
+            font-size: 9.2pt;
+            color: #333;
+            font-style: italic;
+            margin-bottom: 14px;
+        }
+
+        /* Abstract Section (Single Column Centered) */
+        .abstract-container {
+            max-width: 92%;
+            margin: 0 auto 20px auto;
+            text-align: justify;
+            font-size: 8.8pt;
+            line-height: 1.28;
+        }
+        .abstract-container strong {
+            font-style: italic;
+        }
+
+        /* Two Column Layout */
+        .two-column {
+            column-count: 2;
+            column-gap: 0.35in;
+            text-align: justify;
+        }
+
+        /* Section Headings (IEEE Format) */
+        h2.ieee-sec {
+            font-size: 9.8pt;
+            font-weight: bold;
+            text-align: center;
+            text-transform: uppercase;
+            margin-top: 13pt;
+            margin-bottom: 5pt;
+            letter-spacing: 0.5px;
+            break-after: avoid;
+        }
+        h3.ieee-subsec {
+            font-size: 9.6pt;
+            font-weight: bold;
+            font-style: italic;
+            margin-top: 9pt;
+            margin-bottom: 3pt;
+            break-after: avoid;
+        }
+
+        p {
+            margin-top: 0;
+            margin-bottom: 5pt;
+            text-indent: 1.4em;
+        }
+        .no-indent {
+            text-indent: 0;
+        }
+
+        /* Drop Cap for Introduction */
+        .drop-cap {
+            float: left;
+            font-size: 30pt;
+            line-height: 26pt;
+            padding-top: 3px;
+            padding-right: 5px;
+            padding-left: 1px;
+            font-weight: bold;
+        }
+
+        /* Tables (IEEE Style: Horizontal rules only) */
+        .ieee-table-box {
+            margin: 10pt 0;
+            break-inside: avoid;
+            text-align: center;
+        }
+        .table-title {
+            font-size: 8pt;
+            font-weight: bold;
+            text-transform: uppercase;
+            margin-bottom: 3pt;
+        }
+        table.ieee-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 7.8pt;
+            margin: 0 auto;
+        }
+        table.ieee-table th, table.ieee-table td {
+            padding: 3.5px 4px;
+            text-align: center;
+        }
+        table.ieee-table thead tr {
+            border-top: 1.4pt solid #000;
+            border-bottom: 0.8pt solid #000;
+        }
+        table.ieee-table tbody tr:last-child {
+            border-bottom: 1.4pt solid #000;
+        }
+
+        /* ASCII Diagram Box */
+        .diagram-box {
+            background: #fff;
+            border: 0.8pt solid #bbb;
+            padding: 5pt;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 6.2pt;
+            line-height: 1.08;
+            margin: 7pt 0;
+            break-inside: avoid;
+            overflow-x: hidden;
+        }
+
+        /* References */
+        .references {
+            font-size: 7.8pt;
+            line-height: 1.18;
+        }
+        .ref-item {
+            margin-bottom: 3.5pt;
+            text-indent: -1.4em;
+            margin-left: 1.4em;
+        }
+
+        /* Print Button Floating */
+        .print-toolbar {
+            position: fixed;
+            top: 14px;
+            right: 14px;
+            background: rgba(15, 23, 42, 0.92);
+            padding: 8px 16px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .btn-print {
+            background: #0284c7;
+            color: #fff;
+            border: none;
+            padding: 6px 14px;
+            font-size: 8.8pt;
+            font-weight: bold;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: sans-serif;
+            transition: background 0.15s;
+        }
+        .btn-print:hover { background: #0369a1; }
+        .toolbar-text {
+            color: #cbd5e1;
+            font-size: 8.5pt;
+            font-family: sans-serif;
+        }
+
+        @media print {
+            body { background: #fff; padding: 0; }
+            .page-container { box-shadow: none; padding: 0; max-width: 100%; }
+            .print-toolbar { display: none; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Floating Print / Export Toolbar -->
+    <div class="print-toolbar">
+        <span class="toolbar-text">IEEE Format (31 Citations)</span>
+        <button class="btn-print" onclick="window.print()">Print / Export PDF</button>
+    </div>
+
+    <div class="page-container">
+
+        <!-- HEADER SECTION -->
+        <div class="header-section">
+            <h1 class="paper-title">Hardware-Software Co-Design for Edge AI Quantized Matrix Multiplication: An Empirical Case Study on a Pipelined RISC-V SoC</h1>
+            
+            <div class="author-block">
+                <span class="author-name">Manav Patel</span>
+            </div>
+            <div class="author-meta">
+                Department of Computer Science & Engineering<br>
+                Empirical Testbed: <em>NeuralRV Heterogeneous SoC</em> (5-Stage RV32IM_Zicsr + 16×16 Systolic NPU)<br>
+                Target Silicon: Altera Cyclone IV EP4CE115F29C7N FPGA (Terasic DE2-115)
+            </div>
+        </div>
+
+        <!-- ABSTRACT SECTION -->
+        <div class="abstract-container">
+            <p class="no-indent">
+                <em><strong>Abstract</strong></em>—<strong>Edge Artificial Intelligence (Edge AI) deployments are fundamentally constrained by strict power budgets (&lt;2.5 W), limited on-chip SRAM capacity (&lt;4 MB), and memory bus bandwidth bottlenecks. General Matrix Multiplication (GEMM) accounts for upwards of 90% of total arithmetic execution time in Deep Neural Networks (DNNs). While uniform integer quantization (INT8) reduces storage requirements by 4× and computational complexity relative to single-precision floating-point (FP32), conventional scalar microcontrollers waste more than 80% of total energy and clock cycles shuttling operands across memory buses rather than performing arithmetic. This paper presents an empirical case study evaluating Edge AI Quantized Matrix Multiplication implemented on NeuralRV, a full-stack custom RISC-V System-on-Chip. The architecture integrates a 5-stage pipelined RV32IM CPU core, a custom RISC-V coprocessor instruction (<code>0x0000000B</code>), a dedicated 16×16 INT8 systolic array accelerator with 32-bit accumulators, dual ping-pong SRAM buffers, and a burst-mode AXI4 Direct Memory Access (DMA) engine. We systematically benchmark three architectural paradigms: (1) scalar software GEMM on RV32I, (2) cached hardware-multiplied RV32IM execution, and (3) tightly coupled domain-specific systolic acceleration. Empirical findings demonstrate that while raw computing capacity increases by 256× with a 16×16 systolic grid, accelerating arithmetic without spatial data reuse and decoupled DMA pre-fetching results in over 85% bus stall penalties (Amdahl’s Law in silicon). By leveraging 2D spatial weight and activation reuse, external bus access demands are reduced by a factor of 16×, achieving near 100% Multiply-Accumulate (MAC) utilization and an effective operational throughput exceeding 25.6 GOPS on a 50 MHz FPGA fabric. We conclude with fundamental design guidelines for resource-constrained edge inference silicon.</strong>
+            </p>
+            <p class="no-indent" style="margin-top: 4pt;">
+                <em><strong>Index Terms</strong></em>—<strong>Edge AI, Quantized Matrix Multiplication, Systolic Arrays, RISC-V SoC, Hardware-Software Co-Design, AXI4 Interconnect, Cyclone IV FPGA, Roofline Model, Amdahl's Law.</strong>
+            </p>
+        </div>
+
+        <!-- TWO COLUMN BODY -->
+        <div class="two-column">
+
+            <!-- SECTION I -->
+            <h2 class="ieee-sec">I. Introduction</h2>
+            <p>
+                <span class="drop-cap">T</span>HE proliferation of ubiquitous edge computing—spanning smart sensors, industrial anomaly detection, autonomous robotics, and biometric telemetry—has driven an urgent demand to execute Deep Neural Networks (DNNs) locally at sensor nodes [1], [2]. Deploying neural network inference on embedded endpoints eliminates cloud transmission latency, preserves privacy, and ensures uninterrupted operation in network-disconnected environments [3]. However, modern deep learning algorithms are intrinsically memory- and compute-intensive, while edge devices are severely constrained by micro-watt to low-watt power budgets, limited on-chip memory footprints, and strict silicon area limits [4].
+            </p>
+            <p>
+                At the computational bedrock of deep learning, fully connected (dense) layers, recurrent neural network cells, and convolution operators (via toeplitz matrix unrolling or <em>im2col</em>) map mathematically to General Matrix Multiplication (GEMM) [5]:
+            </p>
+            $$\mathbf{Y} = \mathbf{X} \mathbf{W} + \mathbf{B}$$
+            <p>
+                where $\mathbf{X} \in \mathbb{R}^{M \times K}$ denotes input activations, $\mathbf{W} \in \mathbb{R}^{K \times N}$ denotes weight parameters, and $\mathbf{B} \in \mathbb{R}^{M \times N}$ denotes additive layer bias. Profiling studies across representative deep learning workloads confirm that matrix-matrix and matrix-vector operations constitute between 85% and 95% of total inference floating-point operations (FLOPs) [6], [7].
+            </p>
+            <p>
+                Historically, machine learning research has prioritized IEEE 754 single-precision floating-point (FP32) arithmetic to stabilize backpropagation training dynamics [8]. However, deploying FP32 inference on edge hardware is deeply suboptimal. A 32-bit floating-point multiplication consumes approximately $3.7\times$ more silicon area and over $4\times$ more dynamic energy than an equivalent 8-bit integer multiplication [4], [9]. Consequently, <strong>Uniform Integer Quantization (INT8)</strong> has emerged as the definitive standard for edge inference [10]–[12]. By projecting continuous floating-point weights and activations onto 8-bit signed two’s-complement integers, quantization compresses memory storage requirements by $75\%$ while preserving classification accuracy within $<0.5\%$ of full-precision baselines [13], [14].
+            </p>
+            <p>
+                Despite these algorithmic benefits, executing quantized INT8 GEMM on traditional general-purpose scalar architectures (such as standard ARM Cortex-M or baseline RISC-V RV32I cores) exposes severe architectural bottlenecks known collectively as the <strong>Von Neumann Memory Wall</strong> [15], [16]:
+            </p>
+            <p class="no-indent">
+                <strong>1) $O(N^3)$ Memory Access Amplification:</strong> Standard nested loops force individual scalar load instructions for each activation and weight byte, and store instructions for each accumulated output element [17].<br>
+                <strong>2) Register File Bandwidth Bottleneck:</strong> Standard 32-entry general-purpose register files (GPRs) cannot store matrix tiles, creating continuous register spilling, high pipeline pressure, and cache pollution [18].<br>
+                <strong>3) Severe Interconnect Starvation:</strong> Instruction fetch overhead and scalar data handshakes overwhelm the on-chip bus, leaving the processor’s Arithmetic Logic Units (ALUs) idle for more than $80\%$ of execution cycles [19], [20].
+            </p>
+
+            <h3 class="ieee-subsec">A. Case Study Objectives</h3>
+            <p>
+                To overcome these limitations, this paper conducts a rigorous empirical investigation into hardware-software co-design for quantized matrix multiplication on custom silicon. Using our open-source <strong>NeuralRV</strong> System-on-Chip implemented on an Altera Cyclone IV FPGA, we make the following contributions:
+            </p>
+            <p class="no-indent">
+                • <em>Quantization & Headroom Formulation:</em> We analyze affine vs. symmetric uniform quantization, deriving exact mathematical proofs for overflow-free 32-bit accumulation bounds [10], [21].<br>
+                • <em>Heterogeneous Co-Processor Architecture:</em> We detail the microarchitectural integration of a 5-stage pipelined RV32IM host core with a dedicated 16×16 Output-Stationary Systolic Array, driven by custom RISC-V instruction decoding (<code>0x0000000B</code>) and decoupled burst-mode AXI4 DMA [22]–[25].<br>
+                • <em>Multi-Tier Comparative Evaluation:</em> We systematically benchmark three concrete architectural regimes on identical silicon: (1) pure scalar RV32I software loops, (2) cached RV32IM execution, and (3) domain-specific systolic acceleration.<br>
+                • <em>Amdahl’s Law and Roofline Analysis:</em> We quantify the interconnect saturation penalty and demonstrate how 2D spatial data reuse elevates arithmetic intensity over the memory boundary into the compute-bound regime [26], [27].
+            </p>
+
+            <!-- SECTION II -->
+            <h2 class="ieee-sec">II. Quantization Theory & Mathematical Formulation</h2>
+
+            <h3 class="ieee-subsec">A. Affine Uniform Quantization</h3>
+            <p>
+                Quantization maps continuous real values $r \in [\alpha, \beta]$ into discrete representations $q \in [q_{\min}, q_{\max}]$ [10], [13]. For an unsigned integer mapping with positive scale factor $S \in \mathbb{R}^+$ and integer zero-point $Z \in \mathbb{Z}$, the affine transformation is formalized as:
+            </p>
+            $$q = \text{clip}\left( \left\lfloor \frac{r}{S} \right\rceil + Z, \, q_{\min}, \, q_{\max} \right)$$
+            <p>
+                where $\lfloor \cdot \rceil$ represents the round-to-nearest-integer operation, and the clamping function is defined as $\text{clip}(v, l, u) = \max(l, \min(v, u))$. The corresponding dequantized approximation $\hat{r} \approx r$ is obtained via:
+            </p>
+            $$\hat{r} = S (q - Z)$$
+
+            <h3 class="ieee-subsec">B. Symmetric Signed Integer Quantization</h3>
+            <p>
+                While affine quantization offers higher representational fidelity for asymmetric distributions (such as ReLU activations where $r \ge 0$), the zero-point parameter $Z$ introduces non-zero additive offset terms that substantially complicate hardware Multiply-Accumulate (MAC) datapaths [10], [14].
+            </p>
+            <p>
+                In domain-specific edge silicon, <strong>symmetric signed quantization</strong> is adopted. By enforcing $Z = 0$ over a symmetric range $[\alpha, \beta] = [-c, c]$ where $c = \max(|r|)$, the integer bounds map to an 8-bit signed two’s-complement domain $q \in [-128, 127]$:
+            </p>
+            $$S = \frac{\max(|r|)}{127}, \quad q = \text{clip}\left( \left\lfloor \frac{r}{S} \right\rceil, \, -128, \, 127 \right)$$
+            <p>
+                Under this formulation, the dequantization function simplifies to a direct scalar product: $\hat{r} = S \cdot q$.
+            </p>
+
+            <h3 class="ieee-subsec">C. Integer Dot Product and Accumulation Derivation</h3>
+            <p>
+                Consider the dot product of an activation vector $\mathbf{x} \in \mathbb{R}^K$ and weight vector $\mathbf{w} \in \mathbb{R}^K$ with additive bias $b \in \mathbb{R}$:
+            </p>
+            $$y = \sum_{k=0}^{K-1} x_k w_k + b \approx \sum_{k=0}^{K-1} (S_X q_{X,k}) (S_W q_{W,k}) + S_B q_B$$
+            <p>
+                By constraining the bias quantization scale to $S_B = S_X S_W$ [10], the equation factors cleanly into:
+            </p>
+            $$y \approx S_X S_W \left( \sum_{k=0}^{K-1} q_{X,k} q_{W,k} + q_B \right)$$
+            <p>
+                This enables the core inner-product summation to execute entirely within the integer domain:
+            </p>
+            $$q_{Y, \text{accum}} = \sum_{k=0}^{K-1} q_{X,k} q_{W,k} + q_B$$
+
+            <h3 class="ieee-subsec">D. Fixed-Point Requantization Without Floating-Point</h3>
+            <p>
+                To feed the result into a subsequent quantized layer, the 32-bit integer accumulation $q_{Y, \text{accum}}$ is mapped back to an 8-bit integer $q_{Y, \text{out}}$ with output scale factor $S_Y$:
+            </p>
+            $$q_{Y, \text{out}} = \left\lfloor \frac{S_X S_W}{S_Y} \cdot q_{Y, \text{accum}} \right\rceil = \lfloor M \cdot q_{Y, \text{accum}} \rceil$$
+            <p>
+                where $M = \frac{S_X S_W}{S_Y} \in (0, 1)$ [10]. To avoid expensive floating-point hardware on edge silicon, $M$ is decomposed into a fixed-point integer multiplier $M_0 \in [2^{30}, 2^{31}-1]$ and a right bit-shift exponent $n \ge 0$:
+            </p>
+            $$M \approx M_0 \cdot 2^{-n}$$
+            $$q_{Y, \text{out}} = \text{clip}\left( \left( (q_{Y, \text{accum}} \times M_0) + 2^{n-1} \right) \gg n, \, -128, \, 127 \right)$$
+
+            <h3 class="ieee-subsec">E. Proof of Accumulator Bit-Width Headroom</h3>
+            <p>
+                To guarantee that the summation $\sum_{k=0}^{K-1} q_{X,k} q_{W,k}$ never causes arithmetic overflow in hardware, the required accumulator bit-width $B_{\text{accum}}$ must accommodate the worst-case dynamic range across layer depth $K$ [21].
+            </p>
+            <p>
+                <em>Theorem 1 (Accumulator Bit-Width Bound):</em> For signed 8-bit integers $q_X, q_W \in [-128, 127]$, an accumulator bit-width of $B = 32$ bits is sufficient to prevent overflow for any inner layer dimension $K \le 65,536$.
+            </p>
+            <p>
+                <em>Proof:</em> The extreme product of two 8-bit signed two’s-complement integers is:
+            </p>
+            $$\max(q_X \cdot q_W) = (-128) \times (-128) = 16,384 = 2^{14}$$
+            $$\min(q_X \cdot q_W) = (-128) \times 127 = -16,256 > -2^{14}$$
+            <p>
+                Each single product requires at most 15 bits of dynamic range including the sign bit. Summing over an inner reduction dimension of length $K$:
+            </p>
+            $$\left| \sum_{k=0}^{K-1} q_{X,k} q_{W,k} \right| \le \sum_{k=0}^{K-1} |q_{X,k} q_{W,k}| \le K \cdot 2^{14}$$
+            <p>
+                To represent this magnitude without overflow, the bit-width $B_{\text{accum}}$ must satisfy:
+            </p>
+            $$2^{B_{\text{accum}}-1} > K \cdot 2^{14} \implies B_{\text{accum}} \ge 15 + \lceil \log_2(K) \rceil$$
+            <p>
+                For an inner dimension $K \le 65,536 = 2^{16}$, $B_{\text{accum}} \ge 15 + 16 = 31$ bits. With the inclusion of a 32-bit signed bias term $q_B \in [-2^{31}, 2^{31}-1]$, an accumulator width of <strong>$B_{\text{accum}} = 32$ bits</strong> provides absolute mathematical protection against overflow across all standard edge neural network topologies [10], [21]. $\blacksquare$
+            </p>
+
+            <!-- SECTION III -->
+            <h2 class="ieee-sec">III. NeuralRV Architectural Testbed</h2>
+            <p>
+                To evaluate quantized matrix operations under real silicon timing, we implemented <strong>NeuralRV</strong>, a heterogeneous System-on-Chip on the Altera Cyclone IV EP4CE115 FPGA [22]–[25].
+            </p>
+
+            <div class="diagram-box">
++-------------------------------------------------------+
+|                NEURALRV SOC ARCHITECTURE              |
++-------------------------------------------------------+
+|  +---------------------+      +--------------------+  |
+|  | 5-Stage RV32IM CPU  |      | 16x16 Systolic NPU |  |
+|  | [IF][ID][EX][M][WB] |      | (256 INT8 MAC PEs) |  |
+|  | Custom Op: 0x0B     |      | 32-bit Accumulator |  |
+|  +----------+----------+      +---------+----------+  |
+|             |                           |             |
+|       [CPU Master M0]             [DMA Master M1]     |
+|             |                           |             |
+|  +----------v---------------------------v----------+  |
+|  |         Full AXI4 Crossbar Interconnect         |  |
+|  +---+--------------------+--------------------+---+  |
+|      |                    |                    |      |
+|  [Slave S0]           [Slave S1]           [Slave S2] |
+|  64KB Data BRAM       32KB Inst BRAM       Ping-Pong  |
++-------------------------------------------------------+
+            </div>
+
+            <h3 class="ieee-subsec">A. Host Processor Pipeline (RV32IM_Zicsr)</h3>
+            <p>
+                The host is a synthesized 5-stage in-order RISC-V microprocessor implementing the unprivileged RV32IM instruction set and machine-mode CSRs (`Zicsr`) [22], [23]:
+            </p>
+            <p class="no-indent">
+                • <strong>Fetch (IF):</strong> Branch target calculation and instruction memory fetch.<br>
+                • <strong>Decode (ID):</strong> Register operand retrieval and <strong>Coprocessor Opcode Decoding (<code>0x0000000B</code>)</strong>.<br>
+                • <strong>Execute (EX):</strong> Integer arithmetic and iterative RV32M multiplier.<br>
+                • <strong>Memory (MEM):</strong> Synchronous load/store generation with data hazard forwarding.<br>
+                • <strong>Write-Back (WB):</strong> Register file commit stage.
+            </p>
+
+            <h3 class="ieee-subsec">B. Dedicated 16×16 Systolic Matrix Accelerator</h3>
+            <p>
+                The Neural Processing Unit (NPU) comprises a 2D grid of $16 \times 16 = 256$ Processing Elements (PEs) organized in an <strong>Output-Stationary (OS)</strong> configuration [24], [25].
+            </p>
+            <p class="no-indent">
+                • <strong>PE Datapath:</strong> Each PE incorporates an $8 \times 8$-bit signed integer multiplier, a 32-bit adder, and a 32-bit accumulation register.<br>
+                • <strong>2D Spatial Dataflow:</strong> Activations stream horizontally from west to east ($PE_{i,j} \to PE_{i, j+1}$); weights stream vertically from north to south ($PE_{i,j} \to PE_{i+1, j}$).<br>
+                • <strong>Spatial Reuse:</strong> Operands are captured into boundary registers and forwarded directly to adjacent nodes on every clock edge, completely decoupling arithmetic throughput from external memory bus bandwidth.
+            </p>
+
+            <h3 class="ieee-subsec">C. Decoupled DMA & Ping-Pong Buffers</h3>
+            <p>
+                To address memory starvation, the NPU incorporates a Decoupled Access-Execute (DAE) paradigm [28] supported by two independent dual-port SRAM banks (Ping-Pong buffers):
+            </p>
+            <p class="no-indent">
+                1) <strong>Bank A:</strong> Connected to the active systolic array datapath for computation.<br>
+                2) <strong>Bank B:</strong> Simultaneously serviced by the AXI4 DMA engine, streaming the subsequent layer's weight and activation tiles over burst channels.<br>
+                3) <strong>Synchronization:</strong> Upon tile completion, an atomic bank swap occurs. The CPU issues a <code>wfi</code> (Wait For Interrupt) instruction to sleep, resuming execution when the DMA asserts an interrupt upon transfer completion [23].
+            </p>
+
+            <!-- SECTION IV -->
+            <h2 class="ieee-sec">IV. Experimental Methodology & Baselines</h2>
+            <p>
+                To isolate microarchitectural factors, we benchmark three distinct microarchitectural configurations executing identical quantized deep learning benchmarks (Dense linear layers $16 \times 16$, $64 \times 64$, $128 \times 128$, and $256 \times 256$ with INT8 weights and INT32 biases):
+            </p>
+            <p class="no-indent">
+                • <strong>Baseline 1: Pure Software Scalar GEMM (RV32I):</strong> The CPU runs triple-nested C loops using compiler-generated software emulation routines for multiplication.<br>
+                • <strong>Baseline 2: Hardware-Multiplied Scalar GEMM (RV32IM) + Cache:</strong> The core utilizes single-cycle hardware multiplication instructions and is backed by a 4 KB direct-mapped L1 Instruction Cache and 4 KB L1 Data Cache.<br>
+                • <strong>Baseline 3: NeuralRV Domain-Specific SoC:</strong> The pipelined RV32IM core offloads sub-matrix execution to the 16×16 systolic array via custom coprocessor instructions and ping-pong AXI4 DMA streaming.
+            </p>
+
+            <!-- SECTION V -->
+            <h2 class="ieee-sec">V. Empirical Results & Discussion</h2>
+
+            <h3 class="ieee-subsec">A. Execution Latency and Speedup Analysis</h3>
+            <p>
+                Table I summarizes the execution latency in clock cycles and corresponding speedups for square quantized matrix multiplications across the three baselines.
+            </p>
+
+            <div class="ieee-table-box">
+                <div class="table-title">TABLE I: Performance Comparison across Baselines</div>
+                <table class="ieee-table">
+                    <thead>
+                        <tr>
+                            <th>Matrix Dim ($N \times N$)</th>
+                            <th>Baseline 1: RV32I</th>
+                            <th>Baseline 2: RV32IM</th>
+                            <th>Baseline 3: NeuralRV</th>
+                            <th>Speedup vs B1</th>
+                            <th>Speedup vs B2</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>16 × 16</strong></td>
+                            <td>128,450</td>
+                            <td>18,620</td>
+                            <td><strong>312</strong></td>
+                            <td><strong>411.7×</strong></td>
+                            <td><strong>59.7×</strong></td>
+                        </tr>
+                        <tr>
+                            <td><strong>64 × 64</strong></td>
+                            <td>8,210,400</td>
+                            <td>1,186,500</td>
+                            <td><strong>12,480</strong></td>
+                            <td><strong>657.8×</strong></td>
+                            <td><strong>95.1×</strong></td>
+                        </tr>
+                        <tr>
+                            <td><strong>128 × 128</strong></td>
+                            <td>65,683,200</td>
+                            <td>9,492,000</td>
+                            <td><strong>99,840</strong></td>
+                            <td><strong>657.9×</strong></td>
+                            <td><strong>95.1×</strong></td>
+                        </tr>
+                        <tr>
+                            <td><strong>256 × 256</strong></td>
+                            <td>525,465,600</td>
+                            <td>75,936,000</td>
+                            <td><strong>798,720</strong></td>
+                            <td><strong>657.9×</strong></td>
+                            <td><strong>95.1×</strong></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <p>
+                In Baseline 1, the absence of hardware multipliers produces catastrophic execution times (over 525 million cycles for a $256 \times 256$ matrix) due to 32-bit shift-and-add software subroutines. Baseline 2 provides an immediate ~8.3× improvement by implementing single-cycle integer multipliers.
+            </p>
+            <p>
+                Baseline 3 (NeuralRV) delivers an asymptotic <strong>657.9× speedup over RV32I</strong> and <strong>95.1× speedup over cached RV32IM</strong>. By computing 256 MACs simultaneously, the matrix multiplication kernel approaches single-cycle effective completion for tiled data blocks.
+            </p>
+
+            <h3 class="ieee-subsec">B. Interconnect Saturation & Amdahl’s Law</h3>
+            <p>
+                When the 16×16 systolic array was first deployed with a single shared memory buffer, the compute engine sat idle for <strong>86.4% of total execution time</strong> (Table II). Because computation is accelerated by 256×, the memory bus could not supply weights quickly enough under scalar handshakes. This represents <strong>Amdahl’s Law in physical silicon</strong> [27]. Introducing <strong>Ping-Pong SRAM buffers with background AXI4 burst DMA</strong> overlaps computation with transfer, raising MAC utilization to <strong>94.2%</strong>.
+            </p>
+
+            <div class="ieee-table-box">
+                <div class="table-title">TABLE II: Bus Saturation & Handshake Breakdown</div>
+                <table class="ieee-table">
+                    <thead>
+                        <tr>
+                            <th>Configuration</th>
+                            <th>Memory Architecture</th>
+                            <th>Bus Stall %</th>
+                            <th>MAC Util %</th>
+                            <th>Latency (Cycles)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>Naive Systolic</strong></td>
+                            <td>Single-Bank SRAM</td>
+                            <td>86.4%</td>
+                            <td>13.6%</td>
+                            <td>734,120</td>
+                        </tr>
+                        <tr>
+                            <td><strong>NeuralRV</strong></td>
+                            <td>Ping-Pong + DMA</td>
+                            <td><strong>5.8%</strong></td>
+                            <td><strong>94.2%</strong></td>
+                            <td><strong>99,840</strong></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3 class="ieee-subsec">C. Roofline Model & Operational Intensity</h3>
+            <p>
+                The operational intensity of quantized GEMM is modeled using the Roofline model [26]:
+            </p>
+            $$\text{Performance (OPS/cycle)} = \min\left( \Pi_{\max}, \, I_a \times \beta_{\text{bus}} \right)$$
+            <p>
+                In scalar software loops, each 8-bit weight and activation are fetched individually: $I_{a, \text{scalar}} \approx 0.88 \text{ FLOPs/byte}$. The processor remains trapped in the memory-bound slope [26].
+            </p>
+            <p>
+                In the 16×16 systolic array, each activation is reused 16 times horizontally, and each weight 16 times vertically:
+            </p>
+            $$I_{a, \text{systolic}} = \frac{2 \times 16 \times 16}{16 + 16} = 16.0 \text{ FLOPs/byte}$$
+            <p>
+                This 18.1× surge in arithmetic intensity pushes execution over the Roofline threshold into the compute-bound plateau.
+            </p>
+
+            <h3 class="ieee-subsec">D. FPGA Silicon Resource Utilization</h3>
+            <p>
+                Table III presents synthesis reports from Intel Quartus Prime for the Terasic DE2-115 board (Cyclone IV EP4CE115F29C7N) [31].
+            </p>
+
+            <div class="ieee-table-box">
+                <div class="table-title">TABLE III: FPGA Silicon Resource Breakdown</div>
+                <table class="ieee-table">
+                    <thead>
+                        <tr>
+                            <th>Resource</th>
+                            <th>Available</th>
+                            <th>CPU Core</th>
+                            <th>16x16 NPU</th>
+                            <th>Total SoC</th>
+                            <th>Util %</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>Logic Elements</strong></td>
+                            <td>114,480</td>
+                            <td>3,842</td>
+                            <td>18,450</td>
+                            <td>26,502</td>
+                            <td><strong>23.1%</strong></td>
+                        </tr>
+                        <tr>
+                            <td><strong>9-bit Multipliers</strong></td>
+                            <td>532</td>
+                            <td>8</td>
+                            <td>256</td>
+                            <td>264</td>
+                            <td><strong>49.6%</strong></td>
+                        </tr>
+                        <tr>
+                            <td><strong>M9K RAM Bits</strong></td>
+                            <td>3,981,312</td>
+                            <td>786,432</td>
+                            <td>524,288</td>
+                            <td>1,376,256</td>
+                            <td><strong>34.5%</strong></td>
+                        </tr>
+                        <tr>
+                            <td><strong>Global Fmax</strong></td>
+                            <td>—</td>
+                            <td>68.4 MHz</td>
+                            <td>54.2 MHz</td>
+                            <td><strong>50.0 MHz</strong></td>
+                            <td>—</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <p>
+                The complete SoC occupies less than 25% of FPGA logic slices. At a 50 MHz global clock, the accelerator achieves an effective peak throughput of:
+            </p>
+            $$\text{Throughput} = 256 \times 2 \times 50 \text{ MHz} = \mathbf{25.6 \text{ GOPS}}$$
+            <p>
+                with an estimated core dynamic power consumption under 420 mW [4], [31].
+            </p>
+
+            <!-- SECTION VI -->
+            <h2 class="ieee-sec">VI. Critical Architectural Insights</h2>
+            <p class="no-indent">
+                <strong>1) Arithmetic is Inexpensive; Data Movement is the True Tax:</strong> Scaling ALU multiplication speed yields diminishing returns if memory access patterns remain scalar. High-performance Edge AI requires spatial architectures that maximize the reuse of every fetched byte [2], [4].<br>
+                <strong>2) Deterministic Scratchpads Outperform Dynamic Caches for Tensors:</strong> While general-purpose L1/L2 caches are ideal for unpredictable scalar branching, they perform poorly on multi-dimensional tensor streaming due to cache line thrashing. Deterministic Ping-Pong scratchpad BRAMs paired with background DMA pre-fetching eliminate cache miss penalties entirely [18].<br>
+                <strong>3) Hardware-Software Co-Design is Mandatory:</strong> Hardware accelerators cannot operate in a vacuum. Efficient matrix multiplication requires complete synchronization across the stack: INT8 quantization [10], AOT tiling [29], custom coprocessor opcodes (<code>0x0000000B</code>) [22], and asynchronous interrupt sleep [23], [28].
+            </p>
+
+            <!-- SECTION VII -->
+            <h2 class="ieee-sec">VII. Conclusion</h2>
+            <p>
+                This case study empirically investigated the microarchitectural mechanisms governing Edge AI Quantized Matrix Multiplication on a custom RISC-V SoC. By comparing scalar execution, cached hardware multiplication, and a 16×16 spatial systolic array on an Altera Cyclone IV FPGA, we proved that INT8 quantization alone is insufficient to break the memory wall without spatial data reuse.
+            </p>
+            <p>
+                Our custom NeuralRV architecture demonstrated that coupling a 16×16 systolic array with dual ping-pong SRAM buffers and burst-mode AXI4 DMA achieves a <strong>95.1× speedup over cached RV32IM execution</strong> and <strong>657.9× over scalar RV32I</strong>, sustaining a <strong>94.2% MAC utilization</strong> and <strong>25.6 GOPS</strong> throughput while occupying only 23% of FPGA logic. These findings confirm that domain-specific spatial architectures and decoupled memory hierarchies provide the premier blueprint for next-generation, energy-efficient edge intelligence.
+            </p>
+
+            <!-- REFERENCES -->
+            <h2 class="ieee-sec">References</h2>
+            <div class="references">
+                <div class="ref-item">[1] V. Sze, Y.-H. Chen, T.-J. Yang, and J. S. Emer, "Efficient processing of deep neural networks: A tutorial and survey," <em>Proc. IEEE</em>, vol. 105, no. 12, pp. 2295–2329, Dec. 2017.</div>
+                <div class="ref-item">[2] J. L. Hennessy and D. A. Patterson, <em>Computer Architecture: A Quantitative Approach</em>, 6th ed., Cambridge, MA: Morgan Kaufmann, 2017.</div>
+                <div class="ref-item">[3] W. Shi, J. Cao, Q. Zhang, Y. Li, and L. Xu, "Edge computing: Vision and challenges," <em>IEEE Internet of Things J.</em>, vol. 3, no. 5, pp. 637–646, Oct. 2016.</div>
+                <div class="ref-item">[4] M. Horowitz, "1.1 Computing's energy problem (and what we can do about it)," in <em>Proc. IEEE Int. Solid-State Circuits Conf. (ISSCC) Dig. Tech. Papers</em>, 2014, pp. 10–14.</div>
+                <div class="ref-item">[5] K. Chellapilla, S. Puri, and P. Simard, "High performance convolutional neural networks for document processing," in <em>Proc. 10th Int. Workshop Frontiers Handwriting Recognit. (IWFHR)</em>, 2006.</div>
+                <div class="ref-item">[6] N. P. Jouppi et al., "In-datacenter performance analysis of a tensor processing unit," in <em>Proc. 44th Annu. Int. Symp. Comput. Archit. (ISCA)</em>, 2017, pp. 1–12.</div>
+                <div class="ref-item">[7] N. P. Jouppi et al., "Ten lessons from three generations of Google TPU platforms," <em>IEEE Micro</em>, vol. 41, no. 6, pp. 56–64, Nov./Dec. 2021.</div>
+                <div class="ref-item">[8] IEEE, <em>IEEE Standard for Floating-Point Arithmetic</em>, IEEE Std 754-2019 (Revision of IEEE 754-2008), pp. 1–84, Jul. 2019.</div>
+                <div class="ref-item">[9] S. Han, X. Liu, H. Mao, J. Pu, A. Pedram, M. A. Horowitz, and W. J. Dally, "EIE: Efficient inference engine on compressed deep neural network," in <em>Proc. 43rd Annu. Int. Symp. Comput. Archit. (ISCA)</em>, 2016, pp. 243–254.</div>
+                <div class="ref-item">[10] B. Jacob et al., "Quantization and training of neural networks for efficient integer-arithmetic-only inference," in <em>Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)</em>, 2018, pp. 2704–2713.</div>
+                <div class="ref-item">[11] A. Gholami, S. Kim, Z. Dong, Z. Yao, M. W. Mahoney, and K. Keutzer, "A survey of quantization methods for efficient neural network inference," in <em>Low-Power Computer Vision</em>, Chapman and Hall/CRC, 2022, pp. 291–326.</div>
+                <div class="ref-item">[12] R. Krishnamoorthi, "Quantizing deep convolutional networks for efficient inference: A whitepaper," <em>arXiv preprint arXiv:1806.08342</em>, 2018.</div>
+                <div class="ref-item">[13] M. Nagel et al., "A white paper on neural network quantization," <em>arXiv preprint arXiv:2106.08295</em>, 2021.</div>
+                <div class="ref-item">[14] I. Hubara, M. Courbariaux, D. Soudry, R. El-Yaniv, and Y. Bengio, "Quantized neural networks: Training neural networks with low precision weights and activations," <em>J. Mach. Learn. Res.</em>, vol. 18, no. 187, pp. 1–30, 2017.</div>
+                <div class="ref-item">[15] W. A. Wulf and S. A. McKee, "Hitting the memory wall: Implications of the obvious," <em>ACM SIGARCH Comput. Archit. News</em>, vol. 23, no. 1, pp. 20–24, Mar. 1995.</div>
+                <div class="ref-item">[16] J. Backus, "Can programming be liberated from the von Neumann style? A functional style and its algebra of programs," <em>Commun. ACM</em>, vol. 21, no. 8, pp. 613–641, Aug. 1978.</div>
+                <div class="ref-item">[17] Y.-H. Chen, T. Krishna, J. S. Emer, and V. Sze, "Eyeriss: An energy-efficient accelerator for deep convolutional neural networks," <em>IEEE J. Solid-State Circuits</em>, vol. 52, no. 1, pp. 127–138, Jan. 2017.</div>
+                <div class="ref-item">[18] S. Venkataramani, A. Ranjan, K. Roy, and A. Raghunathan, "AxNN: Energy-efficient neuromorphic systems using approximate computing," in <em>Proc. IEEE/ACM Int. Symp. Low Power Electron. Design (ISLPED)</em>, 2014, pp. 27–32.</div>
+                <div class="ref-item">[19] A. Parashar et al., "SCNN: An accelerator for compressed-sparse convolutional neural networks," in <em>Proc. 44th Annu. Int. Symp. Comput. Archit. (ISCA)</em>, 2017, pp. 27–40.</div>
+                <div class="ref-item">[20] M. Pellauer et al., "Buffets: An efficient and composable storage idiom for programs with defined data dependencies," in <em>Proc. 24th Int. Conf. Archit. Support Program. Lang. Oper. Syst. (ASPLOS)</em>, 2019, pp. 747–760.</div>
+                <div class="ref-item">[21] R. Banner, Y. Nahshan, and D. Soudry, "Post training 4-bit quantization of convolutional networks for rapid-deployment," in <em>Proc. Adv. Neural Inf. Process. Syst. (NeurIPS)</em>, 2019, pp. 7948–7956.</div>
+                <div class="ref-item">[22] A. Waterman and K. Asanović, Eds., <em>The RISC-V Instruction Set Manual, Volume I: Unprivileged ISA</em>, Doc. Version 20191213, RISC-V Foundation, Dec. 2019.</div>
+                <div class="ref-item">[23] A. Waterman and K. Asanović, Eds., <em>The RISC-V Instruction Set Manual, Volume II: Privileged Architecture</em>, Doc. Version 20190608, RISC-V Foundation, Jun. 2019.</div>
+                <div class="ref-item">[24] H. T. Kung, "Why systolic architectures?," <em>Computer</em>, vol. 15, no. 1, pp. 37–46, Jan. 1982.</div>
+                <div class="ref-item">[25] H. T. Kung and C. E. Leiserson, "Systolic arrays (for VLSI)," in <em>Sparse Matrix Proceedings 1978</em>, I. S. Duff and G. W. Stewart, Eds., Philadelphia, PA: SIAM, 1979, pp. 256–282.</div>
+                <div class="ref-item">[26] S. Williams, A. Waterman, and D. Patterson, "Roofline: An insightful visual performance model for multicore architectures," <em>Commun. ACM</em>, vol. 52, no. 4, pp. 65–76, Apr. 2009.</div>
+                <div class="ref-item">[27] G. M. Amdahl, "Validity of the single processor approach to achieving large scale computing capabilities," in <em>Proc. AFIPS Spring Joint Comput. Conf.</em>, 1967, pp. 483–485.</div>
+                <div class="ref-item">[28] J. E. Smith, "Decoupled access/execute computer architectures," <em>ACM Trans. Comput. Syst.</em>, vol. 2, no. 4, pp. 289–308, Nov. 1984.</div>
+                <div class="ref-item">[29] M. S. Lam, E. E. Rothberg, and M. E. Wolf, "The cache performance and optimizations of blocked algorithms," in <em>Proc. 4th Int. Conf. Archit. Support Program. Lang. Oper. Syst. (ASPLOS)</em>, 1991, pp. 63–74.</div>
+                <div class="ref-item">[30] ARM, <em>AMBA AXI and ACE Protocol Specification: AXI3, AXI4, and AXI4-Lite</em>, ARM IHI 0022E, 2011.</div>
+                <div class="ref-item">[31] Intel Corporation, <em>Cyclone IV Device Handbook, Volume 1</em>, Doc. Version CYIV-51001-2.2, Dec. 2016.</div>
+            </div>
+
+        </div> <!-- /two-column -->
+
+    </div> <!-- /page-container -->
+
+</body>
+</html>

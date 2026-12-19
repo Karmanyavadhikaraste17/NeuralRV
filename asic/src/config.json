@@ -1,0 +1,38 @@
+{
+  "//": "LibreLane 3.x config for the NeuralRV Tiny Tapeout slice (sky130A, sky130_fd_sc_hd). Variant overrides are in asic/flow/*.json.",
+  "DESIGN_NAME": "tt_um_neuralrv_vmm",
+  "VERILOG_FILES": [
+    "dir::tt_um_neuralrv_vmm.v",
+    "dir::nrv_vmm_core.v",
+    "dir::nrv_vmm_row.v",
+    "dir::nrv_icg.v",
+    "dir::nrv_requant.v",
+    "dir::nrv_requant_mc.v",
+    "dir::nrv_confidence.v"
+  ],
+  "VERILOG_DEFINES": [
+    "NRV_ASIC",
+    "NRV_ICG_SKY130"
+  ],
+  "CLOCK_PORT": "clk",
+  "CLOCK_PERIOD": 20,
+  "RUN_LINTER": false,
+  "FP_SIZING": "absolute",
+  "DIE_AREA": [
+    0,
+    0,
+    1378.16,
+    225.76
+  ],
+  "FP_CORE_UTIL": 50,
+  "PL_TARGET_DENSITY_PCT": 60,
+  "SYNTH_STRATEGY": "AREA 0",
+  "MAX_FANOUT_CONSTRAINT": 16,
+  "RT_MAX_LAYER": "met4",
+  "FP_PDN_MULTILAYER": false,
+  "CLOCK_UNCERTAINTY_CONSTRAINT": 0.25,
+  "IO_DELAY_CONSTRAINT": 20,
+  "RUN_KLAYOUT_XOR": false,
+  "RUN_KLAYOUT_DRC": false,
+  "DESIGN_REPAIR_BUFFER_OUTPUT_PORTS": true
+}

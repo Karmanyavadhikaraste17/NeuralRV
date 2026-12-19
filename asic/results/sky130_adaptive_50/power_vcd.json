@@ -1,0 +1,716 @@
+{
+ "variant": "adaptive",
+ "period_ns": 20.0,
+ "liberty": "sky130_fd_sc_hd__tt_025C_1v80.lib",
+ "spef": "tt_um_neuralrv_vmm.nom.spef",
+ "vectorless": {
+  "sequential": {
+   "internal": 0.00244978,
+   "switching": 0.000305231,
+   "leakage": 2.02204e-08,
+   "total": 0.00275503
+  },
+  "combinational": {
+   "internal": 0.00111373,
+   "switching": 0.00240804,
+   "leakage": 8.20907e-08,
+   "total": 0.00352185
+  },
+  "clock": {
+   "internal": 0.000749023,
+   "switching": 0.00105903,
+   "leakage": 1.62014e-08,
+   "total": 0.00180807
+  },
+  "macro": {
+   "internal": 0.0,
+   "switching": 0.0,
+   "leakage": 0.0,
+   "total": 0.0
+  },
+  "pad": {
+   "internal": 0.0,
+   "switching": 0.0,
+   "leakage": 0.0,
+   "total": 0.0
+  },
+  "total": {
+   "internal": 0.00431257,
+   "switching": 0.00377231,
+   "leakage": 1.18509e-07,
+   "total": 0.00808499
+  }
+ },
+ "cases": [
+  {
+   "name": "idle",
+   "work": "idle",
+   "mode": 0,
+   "zs": 0,
+   "spars": 0,
+   "rowen": 15,
+   "cycles": 2000,
+   "window_s": 4e-05,
+   "power": {
+    "sequential": {
+     "internal": 0.00226995,
+     "switching": 0.0,
+     "leakage": 2.0114e-08,
+     "total": 0.00226997
+    },
+    "combinational": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 8.19746e-08,
+     "total": 8.19746e-08
+    },
+    "clock": {
+     "internal": 0.000742065,
+     "switching": 0.00105426,
+     "leakage": 1.62056e-08,
+     "total": 0.00179634
+    },
+    "macro": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "pad": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "total": {
+     "internal": 0.00301201,
+     "switching": 0.00105426,
+     "leakage": 1.18293e-07,
+     "total": 0.00406639
+    }
+   },
+   "vcd_annotated_pins": 76068,
+   "unannotated_pins": 0,
+   "total_W": 0.00406639,
+   "energy_J": 1.626556e-07,
+   "dense_macs": 0,
+   "lane_ops_issued": 0
+  },
+  {
+   "name": "W8A8 dense, zero-skip off",
+   "work": "bench",
+   "mode": 0,
+   "zs": 0,
+   "spars": 0,
+   "rowen": 15,
+   "cycles": 2005,
+   "window_s": 4.011e-05,
+   "power": {
+    "sequential": {
+     "internal": 0.00356421,
+     "switching": 0.00049543,
+     "leakage": 1.93317e-08,
+     "total": 0.00405966
+    },
+    "combinational": {
+     "internal": 0.00272046,
+     "switching": 0.00355612,
+     "leakage": 8.05048e-08,
+     "total": 0.00627666
+    },
+    "clock": {
+     "internal": 0.0015516,
+     "switching": 0.00168619,
+     "leakage": 1.63436e-08,
+     "total": 0.0032378
+    },
+    "macro": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "pad": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "total": {
+     "internal": 0.00783628,
+     "switching": 0.00573773,
+     "leakage": 1.16181e-07,
+     "total": 0.0135741
+    }
+   },
+   "vcd_annotated_pins": 76068,
+   "unannotated_pins": 0,
+   "total_W": 0.0135741,
+   "energy_J": 5.44457151e-07,
+   "dense_macs": 32000,
+   "lane_ops_issued": 32000,
+   "pJ_per_MAC": 17.014285968750002,
+   "pJ_per_MAC_above_idle": 11.917320253125002
+  },
+  {
+   "name": "W8A8 + zero-skip, 0% act. sparsity",
+   "work": "bench",
+   "mode": 0,
+   "zs": 1,
+   "spars": 0,
+   "rowen": 15,
+   "cycles": 2005,
+   "window_s": 4.011e-05,
+   "power": {
+    "sequential": {
+     "internal": 0.00356386,
+     "switching": 0.000493546,
+     "leakage": 1.91897e-08,
+     "total": 0.00405742
+    },
+    "combinational": {
+     "internal": 0.00265785,
+     "switching": 0.00349088,
+     "leakage": 8.01578e-08,
+     "total": 0.00614881
+    },
+    "clock": {
+     "internal": 0.0015516,
+     "switching": 0.00168619,
+     "leakage": 1.63436e-08,
+     "total": 0.0032378
+    },
+    "macro": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "pad": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "total": {
+     "internal": 0.0077733,
+     "switching": 0.00567061,
+     "leakage": 1.15692e-07,
+     "total": 0.013444
+    }
+   },
+   "vcd_annotated_pins": 76068,
+   "unannotated_pins": 0,
+   "total_W": 0.013444,
+   "energy_J": 5.3923884e-07,
+   "dense_macs": 32000,
+   "lane_ops_issued": 31840,
+   "pJ_per_MAC": 16.85121375,
+   "pJ_per_MAC_above_idle": 11.754248034375
+  },
+  {
+   "name": "W8A8 + zero-skip, 50% act. sparsity",
+   "work": "bench",
+   "mode": 0,
+   "zs": 1,
+   "spars": 128,
+   "rowen": 15,
+   "cycles": 2005,
+   "window_s": 4.011e-05,
+   "power": {
+    "sequential": {
+     "internal": 0.0035184,
+     "switching": 0.000375638,
+     "leakage": 1.92716e-08,
+     "total": 0.00389406
+    },
+    "combinational": {
+     "internal": 0.00197099,
+     "switching": 0.00275627,
+     "leakage": 8.02009e-08,
+     "total": 0.00472735
+    },
+    "clock": {
+     "internal": 0.00155161,
+     "switching": 0.00168619,
+     "leakage": 1.63433e-08,
+     "total": 0.00323781
+    },
+    "macro": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "pad": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "total": {
+     "internal": 0.00704099,
+     "switching": 0.0048181,
+     "leakage": 1.15817e-07,
+     "total": 0.0118592
+    }
+   },
+   "vcd_annotated_pins": 76068,
+   "unannotated_pins": 0,
+   "total_W": 0.0118592,
+   "energy_J": 4.7567251200000003e-07,
+   "dense_macs": 32000,
+   "lane_ops_issued": 15964,
+   "pJ_per_MAC": 14.864766000000003,
+   "pJ_per_MAC_above_idle": 9.767800284375001
+  },
+  {
+   "name": "W8A8 + zero-skip, 80% act. sparsity",
+   "work": "bench",
+   "mode": 0,
+   "zs": 1,
+   "spars": 205,
+   "rowen": 15,
+   "cycles": 2005,
+   "window_s": 4.011e-05,
+   "power": {
+    "sequential": {
+     "internal": 0.00345974,
+     "switching": 0.000225932,
+     "leakage": 1.94336e-08,
+     "total": 0.00368569
+    },
+    "combinational": {
+     "internal": 0.00122223,
+     "switching": 0.00164688,
+     "leakage": 8.07014e-08,
+     "total": 0.00286919
+    },
+    "clock": {
+     "internal": 0.00155161,
+     "switching": 0.00168619,
+     "leakage": 1.63431e-08,
+     "total": 0.00323781
+    },
+    "macro": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "pad": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "total": {
+     "internal": 0.00623355,
+     "switching": 0.003559,
+     "leakage": 1.16479e-07,
+     "total": 0.00979267
+    }
+   },
+   "vcd_annotated_pins": 76068,
+   "unannotated_pins": 0,
+   "total_W": 0.00979267,
+   "energy_J": 3.927839937e-07,
+   "dense_macs": 32000,
+   "lane_ops_issued": 6320,
+   "pJ_per_MAC": 12.274499803125002,
+   "pJ_per_MAC_above_idle": 7.177534087500001
+  },
+  {
+   "name": "W4A8 + zero-skip, 0% act. sparsity",
+   "work": "bench",
+   "mode": 1,
+   "zs": 1,
+   "spars": 0,
+   "rowen": 15,
+   "cycles": 2005,
+   "window_s": 4.011e-05,
+   "power": {
+    "sequential": {
+     "internal": 0.00359118,
+     "switching": 0.000560195,
+     "leakage": 1.876e-08,
+     "total": 0.00415139
+    },
+    "combinational": {
+     "internal": 0.0029971,
+     "switching": 0.00390439,
+     "leakage": 7.97086e-08,
+     "total": 0.00690158
+    },
+    "clock": {
+     "internal": 0.0015516,
+     "switching": 0.00168619,
+     "leakage": 1.63437e-08,
+     "total": 0.0032378
+    },
+    "macro": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "pad": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "total": {
+     "internal": 0.00813988,
+     "switching": 0.00615077,
+     "leakage": 1.14813e-07,
+     "total": 0.0142908
+    }
+   },
+   "vcd_annotated_pins": 76068,
+   "unannotated_pins": 0,
+   "total_W": 0.0142908,
+   "energy_J": 5.732039879999999e-07,
+   "dense_macs": 64000,
+   "lane_ops_issued": 31852,
+   "pJ_per_MAC": 8.9563123125,
+   "pJ_per_MAC_above_idle": 6.4078294546875
+  },
+  {
+   "name": "W4A8 + zero-skip, 50% act. sparsity",
+   "work": "bench",
+   "mode": 1,
+   "zs": 1,
+   "spars": 128,
+   "rowen": 15,
+   "cycles": 2005,
+   "window_s": 4.011e-05,
+   "power": {
+    "sequential": {
+     "internal": 0.00354074,
+     "switching": 0.00043215,
+     "leakage": 1.884e-08,
+     "total": 0.00397291
+    },
+    "combinational": {
+     "internal": 0.00225363,
+     "switching": 0.0031006,
+     "leakage": 8.00662e-08,
+     "total": 0.00535431
+    },
+    "clock": {
+     "internal": 0.00155161,
+     "switching": 0.00168619,
+     "leakage": 1.63434e-08,
+     "total": 0.00323781
+    },
+    "macro": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "pad": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "total": {
+     "internal": 0.00734596,
+     "switching": 0.00521894,
+     "leakage": 1.1525e-07,
+     "total": 0.012565
+    }
+   },
+   "vcd_annotated_pins": 76068,
+   "unannotated_pins": 0,
+   "total_W": 0.012565,
+   "energy_J": 5.0398215e-07,
+   "dense_macs": 64000,
+   "lane_ops_issued": 15984,
+   "pJ_per_MAC": 7.87472109375,
+   "pJ_per_MAC_above_idle": 5.3262382359375
+  },
+  {
+   "name": "W4A8 + zero-skip, 80% act. sparsity",
+   "work": "bench",
+   "mode": 1,
+   "zs": 1,
+   "spars": 205,
+   "rowen": 15,
+   "cycles": 2005,
+   "window_s": 4.011e-05,
+   "power": {
+    "sequential": {
+     "internal": 0.00347188,
+     "switching": 0.000259637,
+     "leakage": 1.87373e-08,
+     "total": 0.00373154
+    },
+    "combinational": {
+     "internal": 0.00132534,
+     "switching": 0.00180042,
+     "leakage": 7.96526e-08,
+     "total": 0.00312584
+    },
+    "clock": {
+     "internal": 0.00155161,
+     "switching": 0.00168619,
+     "leakage": 1.63432e-08,
+     "total": 0.00323781
+    },
+    "macro": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "pad": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "total": {
+     "internal": 0.0063488,
+     "switching": 0.00374624,
+     "leakage": 1.14734e-07,
+     "total": 0.0100952
+    }
+   },
+   "vcd_annotated_pins": 76068,
+   "unannotated_pins": 0,
+   "total_W": 0.0100952,
+   "energy_J": 4.04918472e-07,
+   "dense_macs": 64000,
+   "lane_ops_issued": 6412,
+   "pJ_per_MAC": 6.326851125,
+   "pJ_per_MAC_above_idle": 3.7783682671875
+  },
+  {
+   "name": "W8A8 half width (row_en=0x3), zero-skip, 0%",
+   "work": "bench",
+   "mode": 0,
+   "zs": 1,
+   "spars": 0,
+   "rowen": 3,
+   "cycles": 2005,
+   "window_s": 4.011e-05,
+   "power": {
+    "sequential": {
+     "internal": 0.00294914,
+     "switching": 0.00030216,
+     "leakage": 1.9548e-08,
+     "total": 0.00325132
+    },
+    "combinational": {
+     "internal": 0.00149784,
+     "switching": 0.0020979,
+     "leakage": 8.08076e-08,
+     "total": 0.00359581
+    },
+    "clock": {
+     "internal": 0.00117031,
+     "switching": 0.00138259,
+     "leakage": 1.62834e-08,
+     "total": 0.00255292
+    },
+    "macro": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "pad": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "total": {
+     "internal": 0.00561728,
+     "switching": 0.00378265,
+     "leakage": 1.16639e-07,
+     "total": 0.00940005
+    }
+   },
+   "vcd_annotated_pins": 76068,
+   "unannotated_pins": 0,
+   "total_W": 0.00940005,
+   "energy_J": 3.770360055e-07,
+   "dense_macs": 16000,
+   "lane_ops_issued": 15942,
+   "pJ_per_MAC": 23.564750343750003,
+   "pJ_per_MAC_above_idle": 13.3708189125
+  },
+  {
+   "name": "W8A8 50% act. sparsity, zero-skip off",
+   "work": "bench",
+   "mode": 0,
+   "zs": 0,
+   "spars": 128,
+   "rowen": 15,
+   "cycles": 2005,
+   "window_s": 4.011e-05,
+   "power": {
+    "sequential": {
+     "internal": 0.00353094,
+     "switching": 0.000412807,
+     "leakage": 1.9415e-08,
+     "total": 0.00394376
+    },
+    "combinational": {
+     "internal": 0.00233099,
+     "switching": 0.00305222,
+     "leakage": 8.04164e-08,
+     "total": 0.00538329
+    },
+    "clock": {
+     "internal": 0.00155161,
+     "switching": 0.00168619,
+     "leakage": 1.63433e-08,
+     "total": 0.00323781
+    },
+    "macro": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "pad": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "total": {
+     "internal": 0.00741353,
+     "switching": 0.0051512,
+     "leakage": 1.16176e-07,
+     "total": 0.0125648
+    }
+   },
+   "vcd_annotated_pins": 76068,
+   "unannotated_pins": 0,
+   "total_W": 0.0125648,
+   "energy_J": 5.03974128e-07,
+   "dense_macs": 32000,
+   "lane_ops_issued": 32000,
+   "pJ_per_MAC": 15.749191500000002,
+   "pJ_per_MAC_above_idle": 10.652225784375
+  },
+  {
+   "name": "W8A8 80% act. sparsity, zero-skip off",
+   "work": "bench",
+   "mode": 0,
+   "zs": 0,
+   "spars": 205,
+   "rowen": 15,
+   "cycles": 2005,
+   "window_s": 4.011e-05,
+   "power": {
+    "sequential": {
+     "internal": 0.00346385,
+     "switching": 0.000241751,
+     "leakage": 1.95372e-08,
+     "total": 0.00370562
+    },
+    "combinational": {
+     "internal": 0.00136023,
+     "switching": 0.00172422,
+     "leakage": 8.07502e-08,
+     "total": 0.00308453
+    },
+    "clock": {
+     "internal": 0.00155161,
+     "switching": 0.00168619,
+     "leakage": 1.63432e-08,
+     "total": 0.00323781
+    },
+    "macro": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "pad": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "total": {
+     "internal": 0.00637566,
+     "switching": 0.00365215,
+     "leakage": 1.16632e-07,
+     "total": 0.0100279
+    }
+   },
+   "vcd_annotated_pins": 76068,
+   "unannotated_pins": 0,
+   "total_W": 0.0100279,
+   "energy_J": 4.0221906899999997e-07,
+   "dense_macs": 32000,
+   "lane_ops_issued": 32000,
+   "pJ_per_MAC": 12.56934590625,
+   "pJ_per_MAC_above_idle": 7.472380190624999
+  },
+  {
+   "name": "byte-serial job K=64 + POST (MCU-driven)",
+   "work": "job",
+   "mode": 0,
+   "zs": 1,
+   "spars": 0,
+   "rowen": 15,
+   "cycles": 2086,
+   "window_s": 4.172e-05,
+   "power": {
+    "sequential": {
+     "internal": 0.00230503,
+     "switching": 2.72627e-05,
+     "leakage": 1.92803e-08,
+     "total": 0.00233231
+    },
+    "combinational": {
+     "internal": 6.29818e-05,
+     "switching": 0.000135437,
+     "leakage": 8.03334e-08,
+     "total": 0.000198499
+    },
+    "clock": {
+     "internal": 0.000761244,
+     "switching": 0.00106913,
+     "leakage": 1.62088e-08,
+     "total": 0.00183039
+    },
+    "macro": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "pad": {
+     "internal": 0.0,
+     "switching": 0.0,
+     "leakage": 0.0,
+     "total": 0.0
+    },
+    "total": {
+     "internal": 0.00312926,
+     "switching": 0.00123183,
+     "leakage": 1.15824e-07,
+     "total": 0.00436121
+    }
+   },
+   "vcd_annotated_pins": 76068,
+   "unannotated_pins": 0,
+   "total_W": 0.00436121,
+   "energy_J": 1.819496812e-07,
+   "dense_macs": 256,
+   "lane_ops_issued": 256,
+   "pJ_per_MAC": 710.7409421875001,
+   "pJ_per_MAC_above_idle": 48.04644687500006
+  }
+ ]
+}

@@ -1,140 +1,153 @@
-# RV32I 5-Stage Pipelined RISC-V SoC — Full AXI4
+<div align="center">
 
-A complete, from-scratch 5-stage pipelined RV32I processor with a full
-AXI4 bus fabric, memory-mapped peripherals (GPIO, UART, Timer), and
-FPGA-ready integration. Designed as a production-quality proof of
-concept that runs real RISC-V machine code on real hardware.
+# NeuralRV: Full-Stack Edge AI SoC (student project)
+**A from-scratch RISC-V SoC with a small INT8 NPU, built step by step: single-cycle -> pipeline -> caches -> AXI4 bus -> NPU -> DMA -> C/Python toolchain**
 
-## Architecture
+![Verilog](https://img.shields.io/badge/Language-Verilog-blue.svg)
+![Arch](https://img.shields.io/badge/CPU-RV32IM__Zicsr_5--stage-red.svg)
+![NPU](https://img.shields.io/badge/NPU-4x4_INT8_(4_MAC%2Fcycle)-green.svg)
+![FPGA](https://img.shields.io/badge/FPGA-DE2--115_Cyclone_IV-orange.svg)
+![Tests](https://img.shields.io/badge/run__all__tests-7%2F7_suites_pass-brightgreen.svg)
 
-```
-fpga_top_pipeline  (reset synchronizer + pin mapping)
-└── soc_top_pipeline
-    ├── cpu_core_pipeline     (5-stage: IF│ID│EX│MEM│WB)
-    │   ├── control_unit      (opcode → control signals)
-    │   ├── reg_file          (32×32-bit, negedge write)
-    │   ├── imm_gen           (I/S/B/U/J immediate decode)
-    │   ├── alu               (ADD/SUB/AND/OR/XOR/SLL/SRL/SRA/SLT/SLTU)
-    │   └── axi4_data_master  (CPU MEM stage → AXI4 transactions)
-    │
-    ├── axi4_imem_slave       (instruction ROM, AXI4 burst read-only)
-    │   └── imem              (BRAM, $readmemh loaded)
-    │
-    └── axi4_interconnect     (1→4 AXI4 router + DECERR default)
-        ├── S0: axi4_dmem_slave   (data RAM, AXI4 burst, byte-enable)
-        │       └── data_mem       (BRAM with WSTRB)
-        ├── S1: axi4_gpio_slave   (GPIO, decoupled AW/W)
-        │       └── gpio           (DIR/OUT/IN registers, 2-flop sync)
-        ├── S2: axi4_uart_slave   (UART 8N1, TX/RX FIFOs)
-        │       └── uart           (configurable baud, IRQ)
-        └── S3: axi4_timer_slave  (RISC-V MTIME/MTIMECMP)
-                └── timer          (64-bit free-running, IRQ)
-```
+</div>
 
-## Memory Map
+---
 
-| Address Range           | Peripheral | Access |
-|------------------------|------------|--------|
-| `0x0000_0000–0x7FFF_FFFF` | Data RAM  | R/W    |
-| `0x8000_0000` + 0x0–0xF   | GPIO      | R/W    |
-| `0x8000_1000` + 0x0–0xF   | UART      | R/W    |
-| `0x8000_2000` + 0x0–0xF   | Timer     | R/W    |
-| Everything else            | DECERR    | —      |
+## Start here (updated 19 Dec 2026)
 
-### GPIO Registers (base: `0x8000_0000`)
-| Offset | Name       | Access | Description |
-|--------|-----------|--------|-------------|
-| 0x0    | GPIO_DIR  | RW     | 1 = output  |
-| 0x4    | GPIO_OUT  | RW     | Output value |
-| 0x8    | GPIO_IN   | RO     | Synchronized input |
+**Run everything:** `./run_all_tests.sh` (Linux / WSL / Git-Bash; ~8 min; skips what
+your PC lacks). Latest results, cycle counts and tool versions: **[`TESTING.md`](TESTING.md)**.
 
-### UART Registers (base: `0x8000_1000`)
-| Offset | Name      | Access | Description |
-|--------|----------|--------|-------------|
-| 0x0    | TX_DATA  | WO     | Write byte to TX FIFO |
-| 0x4    | RX_DATA  | RO     | Read byte from RX FIFO |
-| 0x8    | STATUS   | RO     | tx_busy, tx_empty, rx_valid, rx_empty, etc. |
-| 0xC    | CTRL     | RW     | Baud divisor override |
+| Folder / file | One-line purpose |
+|---|---|
+| [`rtl/`](rtl/) | Verilog of the SoC: 5-stage RV32IM_Zicsr cores, block-RAM L1 caches, AXI4 bus, legacy 4x4 INT8 NPU, DMA, GPIO/UART/timer(+interrupt block)/7-seg |
+| [`rtl/npu_v2/`](rtl/npu_v2/README.md) | Confidence/energy-adaptive VMM (W4A8 cheap pass -> hardware margin -> W8A8 escalation, zero-skip, counters); drop-in for slot 4 with `` `define NRV_NPU_V2 `` |
+| [`sdk/`](sdk/README.md) | **Write C like on an Arduino/ESP32**: startup, linker script, drivers (`nrv_gpio/uart/timer/irq/npu/vmm/dma`), printf, 11 examples, `make APP=... sim / flash-jtag` |
+| [`arduino/`](arduino/README.md) | Arduino IDE / arduino-cli board package (`pinMode`, `digitalWrite`, `Serial`, ...) built on the SDK |
+| [`compiler/`](compiler/README.md) + `neuralrv_compiler.py` | `nrvc`: ONNX -> INT8 (TFLite-exact requant) -> C for `sw/nrv_nn`, plus a bit-exact numpy golden model |
+| [`models/`](models/) | Trained models + their compiled C: DHT11 anomaly MLP, bearing-fault 1-D CNN with early exit (vibration), KWS DS-CNN |
+| [`sw/`](sw/) | `nrv_nn` INT8 kernel library (CPU + NPU paths), legacy HAL, `compiled_model.c`, bootloader |
+| [`sim/`](sim/) | RTL unit/SoC testbenches (`sim/fw` self-test firmware); [`sim/npu_v2/`](sim/npu_v2/RESULTS.md) NPU v2 verification + energy evidence |
+| [`scripts/`](scripts/) | `run_regression.sh` (RTL), `yosys_report.py` (area/logic depth), firmware build helpers |
+| [`litex/`](litex/README.md) | Same INT8 datapath on VexRiscv + LiteX: tight (CFU) vs loose (MMIO) coupling study, DE2-115/Arty targets |
+| [`asic/`](asic/) | ASIC (open PDK) flow for the accelerator - see its own README |
+| [`synth/`](synth/) | Quartus project for the DE2-115 (`NeuralRV_DE2_115.qpf/.qsf/.sdc`) |
+| [`docs/`](docs/) | `MEMORY_MAP` (single source of truth), `RTL_FIXES`, `TIMING_REPORT`, `AREA_REPORT`, `BOARD_STEPS_QUARTUS`, `reports/` |
+| [`tools/`](tools/) | `flash_uart.py` (UART loader), `verify_requirements.py` (older checker) |
+| [`legacy/`](legacy/README.md) | Old one-off scripts kept for history (not used) |
+| `CONTRACTS.md` | Bit-exact integer math / weight-format / early-exit contracts every layer follows |
 
-### Timer Registers (base: `0x8000_2000`)
-| Offset | Name        | Access | Description |
-|--------|------------|--------|-------------|
-| 0x0    | MTIME_LO   | RW     | Lower 32 bits of free-running counter |
-| 0x4    | MTIME_HI   | RW     | Upper 32 bits |
-| 0x8    | MTIMECMP_LO | RW    | Lower 32 bits of compare value |
-| 0xC    | MTIMECMP_HI | RW    | Upper 32 bits (IRQ when MTIME ≥ MTIMECMP) |
+### What to do on your Windows PC
 
-## ISA Support
+1. **Tools:** Quartus Prime Lite 24.1 (Cyclone IV E), xPack `riscv-none-elf-gcc`
+   (add its `bin` to PATH), Python 3 (+ `pip install numpy onnx onnxruntime torch`
+   for the compiler), Git-Bash or WSL2 (for the `.sh` scripts; Icarus/Verilator in
+   WSL for simulation), optionally Arduino IDE 2 / arduino-cli.
+2. **Check the repo on your PC:** `./run_all_tests.sh` in WSL (or at least
+   `make -C sdk APP=examples/hello_printf` in Git-Bash to prove the toolchain).
+3. **FPGA build:** follow [`docs/BOARD_STEPS_QUARTUS.md`](docs/BOARD_STEPS_QUARTUS.md):
+   `scripts/build_sim_fw.sh build/fw`, open `synth/NeuralRV_DE2_115.qpf`, compile
+   (25 MHz PLL), read *Fitter > RAM Summary* (caches must be M9K) and the setup
+   slack, program over USB-Blaster, expect `NRV OK` on the serial port.
+4. **Your own C program:** `make -C sdk APP=examples/blink flash-jtag`
+   (`printf` -> RS-232 115200 8N1). Start from any folder in `sdk/examples/`.
+5. **Arduino:** copy `arduino/hardware` into your sketchbook `hardware/` folder
+   (details in `arduino/README.md`), board "NeuralRV DE2-115", upload = JTAG.
+6. **NPU v2 on the board (optional):** uncomment `VERILOG_MACRO "NRV_NPU_V2=1"` in the
+   .qsf, recompile, flash `sdk/examples/vmm_adaptive_demo`.
+7. Write the Quartus numbers (LEs, M9K, Fmax, power) into the tables in
+   `docs/BOARD_STEPS_QUARTUS.md` and `TESTING.md` - they are the only numbers
+   in this repo not measured yet.
 
-Full RV32I base integer instruction set including sub-word memory access:
-- All R/I/S/B/U/J-type instructions
-- `LB`, `LBU`, `LH`, `LHU`, `LW` (byte/halfword/word loads with sign/zero extension)
-- `SB`, `SH`, `SW` (byte/halfword/word stores with proper byte-enable)
-- `fence`/`ecall`/`ebreak` decode as no-ops
+---
 
-## Pipeline Features
+## Status as of Dec 2026
 
-- **5-stage classic pipeline**: IF → ID → EX → MEM → WB
-- **Full data forwarding**: EX/MEM and MEM/WB paths with correct priority
-- **Load-use hazard**: 1-cycle stall, qualified by `uses_rs1`/`uses_rs2`
-- **Control hazard**: branches/jumps resolve in EX → 2-instruction flush
-- **Variable-latency stall**: `mem_busy` freezes entire pipeline for slow AXI responses
-- **Performance counters**: 64-bit cycle count and instruction count
+I built NeuralRV one block at a time as I learned each topic. In December 2026 the
+whole tree went through an honest audit: an open-source regression was added,
+real bugs were fixed, and every number in the docs was checked against the RTL.
+This table is the current truth; anything not in it should be treated as a goal,
+not a result.
 
-## AXI4 Bus Features
+| Item | Status | Evidence |
+|---|---|---|
+| RV32IM_Zicsr 5-stage pipeline (forwarding, load-use stall, M-mode traps) | **Works in simulation** | `sim/fw/soc_smoke.c` T1/T7 via `scripts/run_regression.sh` |
+| Dual core | Two harts instantiated; **no coherence**, hart 1 must be parked via `mhartid` (added Dec 2026) | `docs/MEMORY_MAP.md` §2 |
+| L1 I/D caches (2-way, write-through D) | Work in simulation; I-cache refill bug fixed; **tag/data arrays now block-RAM inferable** (SoC flip-flops 24.8k -> 5.4k in Yosys, 19 Dec 2026) | `docs/RTL_FIXES.md` E6 |
+| Interrupts / traps | **Precise** interrupts (fixed 19 Dec 2026), illegal-instruction trap, NPU + DMA done interrupts via a small interrupt block at 0x8000_2100 | `sdk/examples/hw_selftest`, `timer_interrupt` |
+| C SDK + Arduino core | Works in full-SoC simulation: 11 examples incl. interrupts, NPU, DMA, trained models; Arduino `Blink`/`SerialEcho` build and run | `sdk/sim/run_all.sh`, `TESTING.md` |
+| End-to-end ML on the SoC | DHT anomaly MLP bit-exact vs golden model: **10.4 k cycles/inference CPU, 30.9 k on the legacy NPU**; bearing-fault CNN with early exit: **5.6 M cycles exited / 15.3 M full (CPU)** | `TESTING.md` |
+| NPU v2 (adaptive VMM) | Verified stand-alone (25/25) and **in the full SoC** (`NRV_NPU_V2`): W4A8 exit layer + automatic W8A8 escalation under an energy budget, decisions bit-exact | `sdk/examples/vmm_adaptive_demo` |
+| NPU | **4x4 INT8 weight-stationary array, 4 MAC/cycle** (row-parallel, column-serial), bias + ReLU. Not 16x16. Control logic rewritten; 200 random GEMVs bit-exact | `sim/tb_axi4_npu_double_buffer.v` |
+| NPU peak throughput | 4 MAC/cycle x 2 ops x f = **0.10 GOPS @ 12.5 MHz, 0.20 GOPS @ 25 MHz** (theoretical; per-tile overhead not included) | `docs/TIMING_REPORT.md` §4 |
+| Measured NPU speed-up (16x16 INT8 GEMV, C driver over MMIO) | **0.73x - the NPU path is currently *slower* than plain RV32IM code** (4368 vs 3174 cycles). Only 112 of 4368 cycles are MAC cycles; the rest is CPU <-> NPU data movement | `build/regress/tb_soc_top_pipeline.log` |
+| DMA (MMIO @ 0x8000_6000, 2-D strides, bursts) | **Works in simulation** (was unreachable before: config port tied off). 64 words DMEM->NPU in 226 cycles vs ~600 cycles by CPU stores | T5/T9 |
+| AXI4 interconnect (14 slaves) | Works; ready-gating and DECERR bugs fixed | T8 |
+| L2 "MESI" cache, SD/MMC, Ethernet, SPI/QSPI, MIPI CSI-2 | **Stubs** (return `0xDEADBEEF`) | `docs/MEMORY_MAP.md` |
+| USB host | **Stub-level** (registers only, no PHY) | |
+| SDRAM controller | RTL exists but **pins are not connected** to the board top | |
+| FPGA (DE2-115) | Old fit: 84,620 LEs, -19.5 ns slack @ 50 MHz - **but that report is from an older top-level (`fpga_top_de2_115` + `axi4lite_*`)**. The current top (`fpga_top_pipeline`, ALTPLL, CLK_HZ = 25 MHz) has **not been compiled in Quartus yet** | `synth/*.summary`, `docs/BOARD_STEPS_QUARTUS.md` |
+| Fmax | Unknown until Quartus STA runs on the current RTL. Yosys logic-depth ranking only | `docs/TIMING_REPORT.md` |
+| Power | **Not yet measured** (no claim) | |
+| Area | Yosys generic-cell counts only (not Cyclone LEs) | `docs/AREA_REPORT.md` |
+| Previously claimed 25.6 GOPS, 94.2% MAC utilisation, 657.9x / 95.1x speed-ups, <420 mW | **Withdrawn** - they described a 16x16 design that was never built or measured | `IEEE_Case_Study_DRAFT_Edge_AI_Quantized_GEMM.md` |
 
-- **Full AXI4 protocol** (not AXI4-Lite): ID tracking, burst support, all sideband signals
-- **Burst-capable slaves**: data RAM and instruction ROM support INCR bursts
-- **Latched W-channel routing**: interconnect latches slave select on AW handshake
-- **DECERR default slave**: unmapped addresses return bus error (never hang)
-- **Decoupled AW/W**: GPIO/UART/Timer slaves accept AW and W independently
-- **Byte-enable writes**: `WSTRB` passed through from CPU to BRAM for SB/SH support
+---
 
-## Simulating
+## What is inside
+
+### CPU (`rtl/cpu_core_pipeline.v` + `alu`, `control_unit`, `reg_file`, `imm_gen`, `mul_div_unit`, `csr`, `l1_icache`, `l1_dcache`, `branch_predictor`)
+* 5 stages IF/ID/EX/MEM/WB, full forwarding, load-use interlock, multi-cycle MUL/DIV.
+* Static not-taken branch handling (a BTB/gshare predictor exists behind `ENABLE_BRANCH_PREDICTOR`, default off).
+* M-mode CSRs incl. `mcycle`, `minstret`, `mhartid`, `misa` (counters added Dec 2026).
+* Custom-0 opcode (`0x0B`): `npu.start` (DMA kick), `npu.wait` (barrier on DMA done).
+
+### NPU (`rtl/axi4_npu_slave.v`, `rtl/npu_systolic_array.v`, `rtl/npu_local_ram.v`)
+* 2 KB dual-port SRAM split into ping-pong buffers A/B; the CPU/DMA can fill one while the engine works on the other.
+* 4-deep command queue, per-command buffer select, bias, ReLU, perf counters, IRQ pulse.
+* y = act(W·x + b) for a 4x4 INT8 tile with INT32 accumulation, 33 engine cycles per tile.
+
+### Bus and peripherals
+* 2-level AXI4 arbitration (CPU0/CPU1, then CPU/DMA/USB) and a generated 1->14 interconnect (`scripts/gen_axi4_interconnect.py`).
+* DMEM 32 KB, private 32 KB IMEM per hart, GPIO, UART (115200), 64-bit timer, 8-digit 7-segment, DMA.
+* Full map: **`docs/MEMORY_MAP.md`** (single source of truth).
+
+### Software (`sw/`, `neuralrv_compiler.py`)
+* Bare-metal C HAL (UART, GPIO, NPU, DHT11), UART bootloader, ONNX -> INT8 -> C generator.
+* Being reworked in parallel (SDK, requantisation, Arduino-style C API); see that work's own docs.
+
+---
+
+## Quick start (no FPGA needed)
+
+Requirements: `iverilog` (>= 11), `verilator` (>= 5), `python3`, a RISC-V GCC
+(`riscv-none-elf-gcc` or `riscv64-unknown-elf-gcc`), optionally `yosys`.
 
 ```bash
-cd riscv_soc/sim
-iverilog -o sim_pipeline.out -I ../rtl \
-  ../rtl/alu.v ../rtl/imm_gen.v ../rtl/reg_file.v ../rtl/control_unit.v \
-  ../rtl/cpu_core_pipeline.v ../rtl/data_mem.v ../rtl/imem.v ../rtl/gpio.v \
-  ../rtl/uart.v ../rtl/timer.v ../rtl/rst_sync.v ../rtl/csr.v \
-  ../rtl/axi4_data_master.v ../rtl/axi4_interconnect.v \
-  ../rtl/axi4_dmem_slave.v ../rtl/axi4_imem_slave.v ../rtl/axi4_gpio_slave.v \
-  ../rtl/axi4_uart_slave.v ../rtl/axi4_timer_slave.v ../rtl/axi4_npu_slave.v \
-  ../rtl/npu_systolic_array.v ../rtl/branch_predictor.v ../rtl/mul_div_unit.v \
-  ../rtl/soc_top_pipeline.v tb_soc_top_pipeline.v
-vvp sim_pipeline.out
+scripts/run_regression.sh          # elaborate + lint + yosys check + 5 unit TBs + 3 firmware-driven SoC tests
+python3 scripts/yosys_report.py depth   # logic-depth ranking (timing proxy)
+python3 scripts/yosys_report.py area    # generic-cell area per module
 ```
 
-Expected output:
-```
-PASS: LEDs=0x3 with sensor=1
-PASS: LEDs=0xC with sensor=0
-Performance: NNNN cycles, NNNN instructions retired (CPI = X.XX)
-Simulation complete.
-```
+Logs land in `build/regress/`. The SoC test prints the measured GEMV cycle
+counts and data-movement costs.
 
-## Targeting an FPGA
+## On the board (DE2-115, Quartus Prime 24.1 Lite)
 
-1. Add all `rtl/*.v` files to your project.
-2. Set `fpga_top_pipeline` as the top module.
-3. Ensure `program.hex` is visible at the path in `FIRMWARE_HEX`.
-4. Map `clk_100mhz`, `btn_rst_n`, `led[3:0]`, `sensor_in`, `uart_txd`, `uart_rxd`.
-5. Synthesize, implement, program.
+See **`docs/BOARD_STEPS_QUARTUS.md`**. Short version: build `build/fw/program.hex`
+with `scripts/build_sim_fw.sh build/fw`, open `synth/NeuralRV_DE2_115.qpf`,
+compile (top = `fpga_top_pipeline`, ALTPLL, 25 MHz), check timing, program,
+and look for LEDG[3:0] all on and `NRV OK` on the serial port.
 
-## Software Toolchain
+---
 
-- `sw/assembler.py` — RV32I assembler (`program.s` → `program.hex`)
-- `sw/emulate.py` — Python functional emulator for verification
-- `sw/program.s` — Demo firmware (sensor polling, LED control)
-- `sw/program.hex` — Pre-assembled machine code
+## Repository layout
+See the **Start here** table at the top.
 
-## Evolution History
+## History
+The full story of how this grew (and the bugs on the way) is in
+`NEURALRV_ULTIMATE_GUIDE_AND_HISTORY.md`. The Dec 2026 audit is summarised in
+`docs/RTL_FIXES.md`.
 
-| Phase | What Changed |
-|-------|-------------|
-| 1     | Single-cycle RV32I + GPIO (combinational memory) |
-| 2     | AXI4-Lite bus, BRAM memories, master bridge FSM |
-| 3     | Burst-capable data slave, true AXI4 data port |
-| 4     | 5-stage pipeline, pipelined instruction fetch |
-| 5     | **Full AXI4 everywhere**, UART, Timer, reset sync, sub-word access, all bugs fixed, performance counters |
+## License
+MIT.

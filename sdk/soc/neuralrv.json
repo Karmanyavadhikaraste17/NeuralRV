@@ -1,0 +1,888 @@
+{
+  "_comment": "NeuralRV register map - SINGLE SOURCE OF TRUTH. Edit this file, then run: python soc/gen_regs.py  (regenerates include/neuralrv_regs.h, soc/neuralrv.svd, docs/REGISTERS.md). Every value below was read from rtl/*.v (see 'rtl' keys). GPIO/UART/TIMER/SEG7 honour AXI WSTRB since Dec 2026 (byte/halfword stores work); NPU and DMA registers still need 32-bit accesses.",
+  "device": {
+    "name": "NeuralRV",
+    "version": "2.0",
+    "description": "Dual 5-stage RV32IM_Zicsr SoC with 4x4 INT8 systolic NPU and AXI DMA (DE2-115 / Cyclone IV E, clk_sys = CLK_HZ from ALTPLL, default 25 MHz)",
+    "cpu": "RV32IM_Zicsr x2 (hart 0 runs the program; mhartid/misa/cycle/instret CSRs since Dec 2026 RTL)",
+    "clk_hz_default": 25000000
+  },
+  "memories": [
+    {
+      "name": "IMEM",
+      "base": "0x00000000",
+      "size": "0x8000",
+      "access": "rx",
+      "rtl": "soc_top_pipeline.v IMEM_WORDS=8192, axi4_imem_slave/imem.v ($readmemh FIRMWARE_HEX, one 32-bit word per line)",
+      "description": "Instruction memory. Fetch-only: one private copy per core, NOT reachable by loads/stores."
+    },
+    {
+      "name": "DMEM",
+      "base": "0x20000000",
+      "size": "0x8000",
+      "access": "rw",
+      "rtl": "axi4_interconnect.v S0 0x0000_0000-0x3FFF_FFFF, DMEM_WORDS=8192, data_mem.v INIT_HEX",
+      "description": "Shared data RAM (both cores), cached by each core's write-through L1 D$ (no coherence). Initialised from DMEM_INIT_HEX (= FIRMWARE_HEX by default) at FPGA configuration, not re-initialised by reset. Aliases every 32 KiB (0x0000_0000 = 0x2000_0000)."
+    },
+    {
+      "name": "SDRAM",
+      "base": "0x40000000",
+      "size": "0x20000000",
+      "access": "rw",
+      "rtl": "axi4_interconnect.v slave7; sdram_controller pins left unconnected in soc_top_pipeline.v",
+      "description": "External SDRAM window. NOT functional in current RTL (controller pins unconnected) and not executable (fetch path only reaches IMEM)."
+    }
+  ],
+  "interrupts": [
+    {
+      "name": "MTIP",
+      "mcause": "0x80000007",
+      "mie_bit": 7,
+      "source": "TIMER.irq (mtime >= mtimecmp, level)"
+    },
+    {
+      "name": "MEIP",
+      "mcause": "0x8000000B",
+      "mie_bit": 11,
+      "source": "Aggregated external line (TIMER.IRQ_PENDING & TIMER.IRQ_ENABLE, 'PLIC-lite' added Dec 2026): bit0 UART RX not empty (level), bit1 NPU command done (sticky, W1C), bit2 DMA done (level, clear in DMA.STATUS). Reset enable = UART only."
+    },
+    {
+      "name": "ECALL",
+      "mcause": "0x0000000B",
+      "mie_bit": null,
+      "source": "ecall instruction"
+    },
+    {
+      "mcause": "0x00000002",
+      "mie_bit": null,
+      "name": "ILLEGAL",
+      "source": "illegal instruction: unknown major opcode or 16-bit encoding (added Dec 2026; funct3/funct7 sub-encodings are not checked)"
+    }
+  ],
+  "peripherals": [
+    {
+      "name": "GPIO",
+      "base": "0x80000000",
+      "size": "0x1000",
+      "rtl": "gpio.v, axi4_gpio_slave.v",
+      "description": "32-bit general purpose I/O. DE2-115 top: OUT[3:0] -> LEDG[3:0], IN[8] <- sensor_in (PIN_AB28, SW0 position).",
+      "registers": [
+        {
+          "name": "DIR",
+          "offset": "0x00",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Direction, 1 = output, 0 = input (per bit)"
+        },
+        {
+          "name": "OUT",
+          "offset": "0x04",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Output latch (drives pins when DIR=1; LEDs follow OUT regardless of DIR on DE2-115 top)"
+        },
+        {
+          "name": "IN",
+          "offset": "0x08",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "Pin state, 2-flop synchronised (2 cycle latency)"
+        }
+      ]
+    },
+    {
+      "name": "UART",
+      "base": "0x80001000",
+      "size": "0x1000",
+      "rtl": "uart.v, axi4_uart_slave.v (8-byte TX and RX FIFOs, 8N1)",
+      "description": "UART 8N1 with 8-byte TX/RX FIFOs. IRQ = RX FIFO not empty (wired to MEIP).",
+      "registers": [
+        {
+          "name": "TXDATA",
+          "offset": "0x00",
+          "access": "wo",
+          "reset": "0x00000000",
+          "description": "Write a byte to the TX FIFO (dropped silently if TX_FULL)",
+          "fields": [
+            {
+              "name": "DATA",
+              "lsb": 0,
+              "width": 8
+            }
+          ]
+        },
+        {
+          "name": "RXDATA",
+          "offset": "0x04",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "Read pops one byte from the RX FIFO (valid only if RX_VALID)",
+          "fields": [
+            {
+              "name": "DATA",
+              "lsb": 0,
+              "width": 8
+            }
+          ]
+        },
+        {
+          "name": "STATUS",
+          "offset": "0x08",
+          "access": "rw",
+          "reset": "0x00000014",
+          "description": "Line / FIFO status. Write 1 to bit 7 / bit 6 to clear OVERRUN / FRAME_ERR (W1C, Dec 2026); other bits read-only",
+          "fields": [
+            {
+              "name": "TX_BUSY",
+              "lsb": 0,
+              "width": 1,
+              "description": "Transmitter shifting or TX FIFO not empty"
+            },
+            {
+              "name": "RX_VALID",
+              "lsb": 1,
+              "width": 1,
+              "description": "RX FIFO holds at least one byte"
+            },
+            {
+              "name": "TX_EMPTY",
+              "lsb": 2,
+              "width": 1,
+              "description": "TX FIFO empty"
+            },
+            {
+              "name": "TX_FULL",
+              "lsb": 3,
+              "width": 1,
+              "description": "TX FIFO full - do not write TXDATA"
+            },
+            {
+              "name": "RX_EMPTY",
+              "lsb": 4,
+              "width": 1,
+              "description": "RX FIFO empty"
+            },
+            {
+              "name": "RX_FULL",
+              "lsb": 5,
+              "width": 1,
+              "description": "RX FIFO full"
+            },
+            {
+              "name": "FRAME_ERR",
+              "lsb": 6,
+              "width": 1,
+              "description": "Sticky framing error (write 1 to clear)"
+            },
+            {
+              "name": "OVERRUN",
+              "lsb": 7,
+              "width": 1,
+              "description": "Sticky RX overrun (write 1 to clear)"
+            }
+          ]
+        },
+        {
+          "name": "BAUDDIV",
+          "offset": "0x0C",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Clocks per bit. 0 = RTL default CLK_FREQ/BAUD_RATE (fpga_top CLK_HZ / 115200)",
+          "fields": [
+            {
+              "name": "DIV",
+              "lsb": 0,
+              "width": 16
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "TIMER",
+      "base": "0x80002000",
+      "size": "0x1000",
+      "rtl": "timer.v, axi4_timer_slave.v",
+      "description": "RISC-V style 64-bit mtime (+1 every clk) and mtimecmp. IRQ (MTIP) = mtime >= mtimecmp (level). Offsets 0x100/0x104 hold the external-interrupt aggregator (PLIC-lite) that drives MEIP.",
+      "registers": [
+        {
+          "name": "MTIME_LO",
+          "offset": "0x00",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "mtime[31:0]"
+        },
+        {
+          "name": "MTIME_HI",
+          "offset": "0x04",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "mtime[63:32]"
+        },
+        {
+          "name": "MTIMECMP_LO",
+          "offset": "0x08",
+          "access": "rw",
+          "reset": "0xFFFFFFFF",
+          "description": "mtimecmp[31:0]"
+        },
+        {
+          "name": "MTIMECMP_HI",
+          "offset": "0x0C",
+          "access": "rw",
+          "reset": "0xFFFFFFFF",
+          "description": "mtimecmp[63:32]"
+        },
+        {
+          "name": "IRQ_PENDING",
+          "offset": "0x100",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "External interrupt sources (raw). Write 1 to bit1 to clear the sticky NPU bit.",
+          "fields": [
+            {
+              "name": "UART",
+              "lsb": 0,
+              "width": 1,
+              "description": "UART RX FIFO not empty (level)"
+            },
+            {
+              "name": "NPU",
+              "lsb": 1,
+              "width": 1,
+              "description": "NPU command completed (sticky, W1C)"
+            },
+            {
+              "name": "DMA",
+              "lsb": 2,
+              "width": 1,
+              "description": "DMA DONE & IRQ_EN (level; clear via DMA.STATUS)"
+            }
+          ]
+        },
+        {
+          "name": "IRQ_ENABLE",
+          "offset": "0x104",
+          "access": "rw",
+          "reset": "0x00000001",
+          "description": "Per-source enable onto MEIP (mie.MEIE and mstatus.MIE still apply)",
+          "fields": [
+            {
+              "name": "UART",
+              "lsb": 0,
+              "width": 1,
+              "description": "enable UART RX source"
+            },
+            {
+              "name": "NPU",
+              "lsb": 1,
+              "width": 1,
+              "description": "enable NPU done source"
+            },
+            {
+              "name": "DMA",
+              "lsb": 2,
+              "width": 1,
+              "description": "enable DMA done source"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NPU",
+      "base": "0x80003000",
+      "size": "0x1000",
+      "rtl": "axi4_npu_slave.v (rewritten Dec 2026), npu_systolic_array.v, npu_local_ram.v (4x4, INT8 in, INT32 acc)",
+      "description": "4x4 INT8 matrix-vector engine with two operand buffers (A @ +0x000, B @ +0x400). y[r] = act(sum_c W[r][c]*x[c] + (EN_BIAS ? bias[r] : 0)). Completion pulse is latched in TIMER.IRQ_PENDING.NPU and can raise MEIP (enable TIMER.IRQ_ENABLE.NPU); or poll STATUS.BUSY.",
+      "registers": [
+        {
+          "name": "A_W0",
+          "offset": "0x000",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Buffer A weight row 0 (4 x int8, byte0 = column 0)"
+        },
+        {
+          "name": "A_W1",
+          "offset": "0x004",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Buffer A weight row 1"
+        },
+        {
+          "name": "A_W2",
+          "offset": "0x008",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Buffer A weight row 2"
+        },
+        {
+          "name": "A_W3",
+          "offset": "0x00C",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Buffer A weight row 3"
+        },
+        {
+          "name": "A_ACT",
+          "offset": "0x010",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Buffer A activation vector (4 x int8)"
+        },
+        {
+          "name": "A_BIAS0",
+          "offset": "0x014",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Buffer A bias column 0 (int32)"
+        },
+        {
+          "name": "A_BIAS1",
+          "offset": "0x018",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Buffer A bias column 1"
+        },
+        {
+          "name": "A_BIAS2",
+          "offset": "0x01C",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Buffer A bias column 2"
+        },
+        {
+          "name": "A_BIAS3",
+          "offset": "0x020",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Buffer A bias column 3"
+        },
+        {
+          "name": "A_OUT0",
+          "offset": "0x024",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Buffer A result column 0 (int32)"
+        },
+        {
+          "name": "A_OUT1",
+          "offset": "0x028",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Buffer A result column 1"
+        },
+        {
+          "name": "A_OUT2",
+          "offset": "0x02C",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Buffer A result column 2"
+        },
+        {
+          "name": "A_OUT3",
+          "offset": "0x030",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Buffer A result column 3"
+        },
+        {
+          "name": "B_W0",
+          "offset": "0x400",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Buffer B weight row 0 (same layout as buffer A, +0x400)"
+        },
+        {
+          "name": "CTRL",
+          "offset": "0x800",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Write START=1 to enqueue one command on buffer BUF_SEL (4-deep queue). Reads return the last value with START=0.",
+          "fields": [
+            {
+              "name": "START",
+              "lsb": 0,
+              "width": 1,
+              "description": "Enqueue command (self-clearing)"
+            },
+            {
+              "name": "BUF_SEL",
+              "lsb": 1,
+              "width": 1,
+              "description": "Operand/result buffer: 0 = A (+0x000), 1 = B (+0x400)"
+            },
+            {
+              "name": "EN_BIAS",
+              "lsb": 2,
+              "width": 1,
+              "description": "Add bias[r]"
+            },
+            {
+              "name": "ACT",
+              "lsb": 3,
+              "width": 2,
+              "description": "Activation: 0 none, 1 ReLU, 2 leaky (x>>>3 if <0), 3 x>>>2"
+            },
+            {
+              "name": "STREAM_ACT",
+              "lsb": 6,
+              "width": 1,
+              "description": "No effect"
+            }
+          ]
+        },
+        {
+          "name": "STATUS",
+          "offset": "0x804",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Engine status",
+          "fields": [
+            {
+              "name": "BUSY",
+              "lsb": 0,
+              "width": 1,
+              "description": "Command queue not empty"
+            },
+            {
+              "name": "QUEUE_FULL",
+              "lsb": 1,
+              "width": 1
+            },
+            {
+              "name": "QUEUE_COUNT",
+              "lsb": 2,
+              "width": 3
+            },
+            {
+              "name": "LOAD_BUSY",
+              "lsb": 5,
+              "width": 1
+            },
+            {
+              "name": "COMPUTE_BUSY",
+              "lsb": 6,
+              "width": 1
+            },
+            {
+              "name": "OVERFLOW",
+              "lsb": 7,
+              "width": 1,
+              "description": "START while queue full (write 1 to clear)"
+            }
+          ]
+        },
+        {
+          "name": "PERF_ACTIVE_LO",
+          "offset": "0x810",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "Cycles spent in compute state [31:0]"
+        },
+        {
+          "name": "PERF_ACTIVE_HI",
+          "offset": "0x814",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "Cycles spent in compute state [63:32]"
+        },
+        {
+          "name": "PERF_LOAD_LO",
+          "offset": "0x818",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "Cycles spent loading [31:0]"
+        },
+        {
+          "name": "PERF_LOAD_HI",
+          "offset": "0x81C",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "Cycles spent loading [63:32]"
+        },
+        {
+          "name": "CMDS_DONE",
+          "offset": "0x820",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "Number of completed commands"
+        }
+      ]
+    },
+    {
+      "name": "SEG7",
+      "base": "0x80004000",
+      "size": "0x1000",
+      "rtl": "seg7_driver.v, axi4_seg7_slave.v",
+      "description": "8-digit 7-segment driver (DE2-115 HEX0..HEX7, active-low outputs generated in RTL).",
+      "registers": [
+        {
+          "name": "DISP_LO",
+          "offset": "0x00",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Hex digits 3..0 (nibble n = HEXn), bits [15:0] used"
+        },
+        {
+          "name": "DISP_HI",
+          "offset": "0x04",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Hex digits 7..4 (nibble n = HEX(n+4)), bits [15:0] used"
+        },
+        {
+          "name": "RAW_LO",
+          "offset": "0x08",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Raw segments digits 3..0, byte n bits[6:0] = segments g..a of HEXn"
+        },
+        {
+          "name": "RAW_HI",
+          "offset": "0x0C",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Raw segments digits 7..4"
+        },
+        {
+          "name": "MODE",
+          "offset": "0x10",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "0 = hex decoder, 1 = raw segments",
+          "fields": [
+            {
+              "name": "RAW",
+              "lsb": 0,
+              "width": 1
+            }
+          ]
+        },
+        {
+          "name": "EN",
+          "offset": "0x14",
+          "access": "rw",
+          "reset": "0x000000FF",
+          "description": "Per-digit enable mask",
+          "fields": [
+            {
+              "name": "MASK",
+              "lsb": 0,
+              "width": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "DMA",
+      "base": "0x80006000",
+      "size": "0x1000",
+      "rtl": "axi4_dma.v (register port connected Dec 2026)",
+      "description": "AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows). Also startable with the custom-0 npu.start instruction. DONE & IRQ_EN drives the cores' npu_irq input (used by npu.wait), not the CSR file.",
+      "registers": [
+        {
+          "name": "CTRL",
+          "offset": "0x00",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Control",
+          "fields": [
+            {
+              "name": "START",
+              "lsb": 0,
+              "width": 1,
+              "description": "Start (self-clearing)"
+            },
+            {
+              "name": "IRQ_EN",
+              "lsb": 1,
+              "width": 1,
+              "description": "Drive npu_irq when DONE"
+            },
+            {
+              "name": "SOFT_RESET",
+              "lsb": 2,
+              "width": 1,
+              "description": "Reset engine and registers"
+            }
+          ]
+        },
+        {
+          "name": "STATUS",
+          "offset": "0x04",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Status (DONE is write-1-to-clear)",
+          "fields": [
+            {
+              "name": "BUSY",
+              "lsb": 0,
+              "width": 1
+            },
+            {
+              "name": "DONE",
+              "lsb": 1,
+              "width": 1,
+              "description": "W1C"
+            },
+            {
+              "name": "RD_ERR",
+              "lsb": 2,
+              "width": 1,
+              "description": "never set (errors not detected yet)"
+            },
+            {
+              "name": "WR_ERR",
+              "lsb": 3,
+              "width": 1
+            }
+          ]
+        },
+        {
+          "name": "SRC",
+          "offset": "0x08",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Source byte address (word aligned)"
+        },
+        {
+          "name": "DST",
+          "offset": "0x0C",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Destination byte address (word aligned)"
+        },
+        {
+          "name": "LENGTH",
+          "offset": "0x10",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Words per row, 1..255"
+        },
+        {
+          "name": "STRIDE",
+          "offset": "0x14",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Stored, unused"
+        },
+        {
+          "name": "CONFIG",
+          "offset": "0x18",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Burst config (BURST must equal LENGTH)",
+          "fields": [
+            {
+              "name": "BURST",
+              "lsb": 0,
+              "width": 8
+            },
+            {
+              "name": "DST_FIXED",
+              "lsb": 8,
+              "width": 1
+            },
+            {
+              "name": "SRC_FIXED",
+              "lsb": 9,
+              "width": 1
+            }
+          ]
+        },
+        {
+          "name": "SRC_STRIDE",
+          "offset": "0x1C",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Bytes added to SRC between rows"
+        },
+        {
+          "name": "DST_STRIDE",
+          "offset": "0x20",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Bytes added to DST between rows"
+        },
+        {
+          "name": "ROW_COUNT",
+          "offset": "0x24",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Rows (0 or 1 = single row)"
+        }
+      ]
+    },
+    {
+      "name": "L2STUB",
+      "base": "0x90000000",
+      "size": "0x1000",
+      "stub": true,
+      "rtl": "l2_cache_mesi.v",
+      "description": "Stub slave (placeholder) (reads return 0xDEADBEEF).",
+      "registers": []
+    },
+    {
+      "name": "USB",
+      "base": "0x60000000",
+      "size": "0x1000",
+      "stub": true,
+      "rtl": "usb_controller.v",
+      "description": "USB host controller stub (reads return 0xDEADBEEF).",
+      "registers": []
+    },
+    {
+      "name": "SDMMC",
+      "base": "0xA0000000",
+      "size": "0x1000",
+      "stub": true,
+      "rtl": "sd_mmc_controller.v",
+      "description": "SD/MMC stub (reads return 0xDEADBEEF).",
+      "registers": []
+    },
+    {
+      "name": "ETH",
+      "base": "0xB0000000",
+      "size": "0x1000",
+      "stub": true,
+      "rtl": "eth_mac_controller.v",
+      "description": "Ethernet MAC stub (reads return 0xDEADBEEF).",
+      "registers": []
+    },
+    {
+      "name": "SPI",
+      "base": "0xC0000000",
+      "size": "0x1000",
+      "stub": true,
+      "rtl": "spi_qspi_controller.v",
+      "description": "SPI/QSPI stub (reads return 0xDEADBEEF).",
+      "registers": []
+    },
+    {
+      "name": "MIPI",
+      "base": "0xD0000000",
+      "size": "0x1000",
+      "stub": true,
+      "rtl": "mipi_csi2_rx.v",
+      "description": "MIPI CSI-2 RX stub (reads return 0xDEADBEEF).",
+      "registers": []
+    }
+  ],
+  "custom_instructions": [
+    {
+      "name": "nrv.dma",
+      "encoding": ".insn s 0x0B, 0, rs2=dst, cfg(rs1=src)",
+      "description": "Start the DMA: src=rs1, dst=rs2, cfg=S-type imm12 sign-extended: length=cfg[15:0] (keep <=255), burst=cfg[7:0], [8]=dst FIXED, [9]=src FIXED; IRQ forced on. Same engine as the DMA registers."
+    },
+    {
+      "name": "nrv.wait",
+      "encoding": ".insn s 0x0B, 1, x0, 0(x0)",
+      "description": "Stall in ID until the core's npu_irq input (= DMA DONE & IRQ_EN) is high."
+    },
+    {
+      "name": "nrv.swap",
+      "encoding": ".insn s 0x0B, 2, x0, 0(x0)",
+      "description": "Ping-pong swap pulse (core output npu_swap_pulse; not connected at SoC level)."
+    }
+  ],
+  "csrs": [
+    {
+      "name": "mstatus",
+      "addr": "0x300",
+      "access": "rw"
+    },
+    {
+      "name": "misa",
+      "addr": "0x301",
+      "access": "ro"
+    },
+    {
+      "name": "mie",
+      "addr": "0x304",
+      "access": "rw"
+    },
+    {
+      "name": "mtvec",
+      "addr": "0x305",
+      "access": "rw"
+    },
+    {
+      "name": "mscratch",
+      "addr": "0x340",
+      "access": "rw"
+    },
+    {
+      "name": "mepc",
+      "addr": "0x341",
+      "access": "rw"
+    },
+    {
+      "name": "mcause",
+      "addr": "0x342",
+      "access": "rw"
+    },
+    {
+      "name": "mip",
+      "addr": "0x344",
+      "access": "ro"
+    },
+    {
+      "name": "mcycle",
+      "addr": "0xB00",
+      "access": "ro"
+    },
+    {
+      "name": "minstret",
+      "addr": "0xB02",
+      "access": "ro"
+    },
+    {
+      "name": "mcycleh",
+      "addr": "0xB80",
+      "access": "ro"
+    },
+    {
+      "name": "minstreth",
+      "addr": "0xB82",
+      "access": "ro"
+    },
+    {
+      "name": "cycle",
+      "addr": "0xC00",
+      "access": "ro"
+    },
+    {
+      "name": "time",
+      "addr": "0xC01",
+      "access": "ro"
+    },
+    {
+      "name": "instret",
+      "addr": "0xC02",
+      "access": "ro"
+    },
+    {
+      "name": "cycleh",
+      "addr": "0xC80",
+      "access": "ro"
+    },
+    {
+      "name": "timeh",
+      "addr": "0xC81",
+      "access": "ro"
+    },
+    {
+      "name": "instreth",
+      "addr": "0xC82",
+      "access": "ro"
+    },
+    {
+      "name": "mhartid",
+      "addr": "0xF14",
+      "access": "ro"
+    }
+  ]
+}

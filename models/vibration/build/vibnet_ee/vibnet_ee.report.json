@@ -1,0 +1,264 @@
+{
+ "name": "vibnet_ee",
+ "arena_bytes": 6144,
+ "naive_bytes": 13368,
+ "params": 7448,
+ "macs": 487616,
+ "const_bytes": 8248,
+ "layers": [
+  {
+   "i": 0,
+   "op": "conv",
+   "name": "/b1/b1.0/Conv",
+   "out": [
+    1,
+    256,
+    16
+   ],
+   "wbits": 8,
+   "offset": 0
+  },
+  {
+   "i": 1,
+   "op": "maxpool",
+   "name": "/b1/b1.3/MaxPool",
+   "out": [
+    1,
+    128,
+    16
+   ],
+   "wbits": null,
+   "offset": 4096
+  },
+  {
+   "i": 2,
+   "op": "maxpool",
+   "name": "/MaxPool",
+   "out": [
+    1,
+    1,
+    16
+   ],
+   "wbits": null,
+   "offset": 0
+  },
+  {
+   "i": 3,
+   "op": "fc",
+   "name": "/exit_fc/Gemm",
+   "out": [
+    1,
+    1,
+    4
+   ],
+   "wbits": 4,
+   "offset": 3072
+  },
+  {
+   "i": 4,
+   "op": "conv",
+   "name": "/b2/b2.0/Conv",
+   "out": [
+    1,
+    128,
+    16
+   ],
+   "wbits": 8,
+   "offset": 0
+  },
+  {
+   "i": 5,
+   "op": "maxpool",
+   "name": "/b2/b2.3/MaxPool",
+   "out": [
+    1,
+    64,
+    16
+   ],
+   "wbits": null,
+   "offset": 2048
+  },
+  {
+   "i": 6,
+   "op": "conv",
+   "name": "/b3/b3.0/Conv",
+   "out": [
+    1,
+    64,
+    32
+   ],
+   "wbits": 8,
+   "offset": 0
+  },
+  {
+   "i": 7,
+   "op": "maxpool",
+   "name": "/b3/b3.3/MaxPool",
+   "out": [
+    1,
+    32,
+    32
+   ],
+   "wbits": null,
+   "offset": 2048
+  },
+  {
+   "i": 8,
+   "op": "conv",
+   "name": "/b4/b4.0/Conv",
+   "out": [
+    1,
+    32,
+    32
+   ],
+   "wbits": 8,
+   "offset": 0
+  },
+  {
+   "i": 9,
+   "op": "avgpool",
+   "name": "/GlobalAveragePool",
+   "out": [
+    1,
+    1,
+    32
+   ],
+   "wbits": null,
+   "offset": 1024
+  },
+  {
+   "i": 10,
+   "op": "fc",
+   "name": "/fc/Gemm",
+   "out": [
+    1,
+    1,
+    4
+   ],
+   "wbits": 8,
+   "offset": 0
+  }
+ ],
+ "tiling": [
+  {
+   "name": "/b1/b1.0/Conv",
+   "op": "conv",
+   "M": 256,
+   "O": 16,
+   "K": 15,
+   "macs": 61440,
+   "launches": 4096,
+   "util": 0.9375,
+   "staged_bytes": 81920,
+   "ws_staged_bytes": 16640,
+   "weight_bytes": 240,
+   "tiles": 16,
+   "resident_tiles": 62,
+   "fits_one_buffer": true,
+   "on_npu": true
+  },
+  {
+   "name": "/exit_fc/Gemm",
+   "op": "fc",
+   "M": 1,
+   "O": 4,
+   "K": 16,
+   "macs": 64,
+   "launches": 4,
+   "util": 1.0,
+   "staged_bytes": 80,
+   "ws_staged_bytes": 80,
+   "weight_bytes": 32,
+   "tiles": 4,
+   "resident_tiles": 124,
+   "fits_one_buffer": true,
+   "on_npu": true
+  },
+  {
+   "name": "/b2/b2.0/Conv",
+   "op": "conv",
+   "M": 128,
+   "O": 16,
+   "K": 80,
+   "macs": 163840,
+   "launches": 10240,
+   "util": 1.0,
+   "staged_bytes": 204800,
+   "ws_staged_bytes": 42240,
+   "weight_bytes": 1280,
+   "tiles": 80,
+   "resident_tiles": 62,
+   "fits_one_buffer": false,
+   "on_npu": true
+  },
+  {
+   "name": "/b3/b3.0/Conv",
+   "op": "conv",
+   "M": 64,
+   "O": 32,
+   "K": 80,
+   "macs": 163840,
+   "launches": 10240,
+   "util": 1.0,
+   "staged_bytes": 204800,
+   "ws_staged_bytes": 43520,
+   "weight_bytes": 2560,
+   "tiles": 160,
+   "resident_tiles": 62,
+   "fits_one_buffer": false,
+   "on_npu": true
+  },
+  {
+   "name": "/b4/b4.0/Conv",
+   "op": "conv",
+   "M": 32,
+   "O": 32,
+   "K": 96,
+   "macs": 98304,
+   "launches": 6144,
+   "util": 1.0,
+   "staged_bytes": 122880,
+   "ws_staged_bytes": 27648,
+   "weight_bytes": 3072,
+   "tiles": 192,
+   "resident_tiles": 62,
+   "fits_one_buffer": false,
+   "on_npu": true
+  },
+  {
+   "name": "/fc/Gemm",
+   "op": "fc",
+   "M": 1,
+   "O": 4,
+   "K": 32,
+   "macs": 128,
+   "launches": 8,
+   "util": 1.0,
+   "staged_bytes": 160,
+   "ws_staged_bytes": 160,
+   "weight_bytes": 128,
+   "tiles": 8,
+   "resident_tiles": 62,
+   "fits_one_buffer": true,
+   "on_npu": true
+  }
+ ],
+ "notes": [
+  "/Flatten: Flatten lowered to alias",
+  "/Flatten_1: Flatten lowered to alias"
+ ],
+ "early_exit": {
+  "tensor": "exit",
+  "threshold": 24,
+  "after_op": 4
+ },
+ "input": {
+  "scale": 0.019167186699661554,
+  "zp": -10,
+  "shape": [
+   1,
+   1024,
+   1
+  ]
+ }
+}

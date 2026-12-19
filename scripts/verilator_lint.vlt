@@ -1,0 +1,6 @@
+`verilator_config
+// Waivers: see docs/RTL_FIXES.md section "Lint waivers" for the justification of each rule.
+lint_off -rule UNUSEDSIGNAL
+lint_off -rule PINCONNECTEMPTY
+lint_off -rule UNUSEDPARAM
+lint_off -rule WIDTHTRUNC -file "*rtl/uart.v"

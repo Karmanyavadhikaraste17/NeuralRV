@@ -1,0 +1,34 @@
+{
+ "float_acc": 0.9936948297604036,
+ "int8_acc": 0.9918933525490903,
+ "grid": 5551,
+ "params": 306,
+ "macs": 288,
+ "arena": 20,
+ "bitexact": {
+  "ref": [
+   150,
+   150
+  ],
+  "npu_emul": [
+   150,
+   150
+  ]
+ },
+ "rv32": {
+  "model": {
+   "text": 208,
+   "rodata": 498,
+   "data": 0,
+   "bss": 20
+  },
+  "lib": {
+   "text": 5072,
+   "rodata": 0,
+   "data": 0,
+   "bss": 0
+  },
+  "linked": true,
+  "link_err": ""
+ }
+}

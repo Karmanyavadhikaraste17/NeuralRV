@@ -1,0 +1,4 @@
+# worst setup slack (ns) at the D pin of flops, grouped by RTL block (scripts/block_slack.tcl),
+# final ODB + nom SPEF, clock period 20 ns
+corner tt_025C_1v80: confidence 13.497898 core 6.114352 requant 3.723265 wrapper 5.409819
+corner ss_100C_1v60: confidence 7.420368 core -6.312201 requant -10.785819 wrapper -8.040361

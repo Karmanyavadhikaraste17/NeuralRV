@@ -1,0 +1,228 @@
+{
+ "data": "SYNTHETIC (physics-based generator, vibration_data.py) - CWRU download blocked",
+ "n_train": 10000,
+ "n_test": 2000,
+ "float_acc_main": 0.734,
+ "float_acc_exit": 0.5755,
+ "int8_acc_main": 0.729,
+ "confusion_int8": [
+  [
+   324,
+   40,
+   99,
+   17
+  ],
+  [
+   47,
+   392,
+   61,
+   28
+  ],
+  [
+   100,
+   64,
+   336,
+   24
+  ],
+  [
+   24,
+   19,
+   19,
+   406
+  ]
+ ],
+ "int8_acc_exit_head_w4": 0.5705,
+ "int8_acc_main_in_ee": 0.729,
+ "main": {
+  "params": 7380,
+  "macs": 487552,
+  "arena": 6144,
+  "const_bytes": 8180,
+  "rv32": {
+   "model": {
+    "text": 488,
+    "rodata": 8508,
+    "data": 0,
+    "bss": 6144
+   },
+   "lib": {
+    "text": 4992,
+    "rodata": 0,
+    "data": 0,
+    "bss": 0
+   },
+   "linked": true,
+   "link_err": ""
+  },
+  "rv32_npu": {
+   "model": {
+    "text": 516,
+    "rodata": 8508,
+    "data": 0,
+    "bss": 6240
+   },
+   "lib": {
+    "text": 7324,
+    "rodata": 0,
+    "data": 0,
+    "bss": 4
+   },
+   "linked": true,
+   "link_err": ""
+  },
+  "bitexact": {
+   "ref": [
+    120,
+    120
+   ],
+   "npu_emul": [
+    120,
+    120
+   ]
+  }
+ },
+ "ee": {
+  "params": 7448,
+  "macs_full": 487616,
+  "macs_to_exit": 61504,
+  "arena": 6144,
+  "exit_scale": 0.09478332482132257,
+  "rv32": {
+   "model": {
+    "text": 704,
+    "rodata": 8624,
+    "data": 4,
+    "bss": 6144
+   },
+   "lib": {
+    "text": 4992,
+    "rodata": 0,
+    "data": 0,
+    "bss": 0
+   },
+   "linked": true,
+   "link_err": ""
+  },
+  "bitexact": {
+   "ref": [
+    120,
+    120
+   ],
+   "npu_emul": [
+    120,
+    120
+   ]
+  },
+  "sweep": [
+   {
+    "threshold": 0,
+    "float_margin": 0.0,
+    "frac_exit": 1.0,
+    "acc": 0.5705,
+    "acc_exited": 0.5705,
+    "avg_macs": 61504.0,
+    "mac_saving": 0.8738679616747604
+   },
+   {
+    "threshold": 4,
+    "float_margin": 0.37913329928529027,
+    "frac_exit": 0.733,
+    "acc": 0.633,
+    "acc_exited": 0.6316507503410641,
+    "avg_macs": 175275.904,
+    "mac_saving": 0.6405452159075994
+   },
+   {
+    "threshold": 8,
+    "float_margin": 0.7582665985705805,
+    "frac_exit": 0.5005,
+    "acc": 0.6795,
+    "acc_exited": 0.7102897102897103,
+    "avg_macs": 274346.944,
+    "mac_saving": 0.43737091481821755
+   },
+   {
+    "threshold": 12,
+    "float_margin": 1.1373998978558708,
+    "frac_exit": 0.307,
+    "acc": 0.6995,
+    "acc_exited": 0.7736156351791531,
+    "avg_macs": 356799.616,
+    "mac_saving": 0.26827746423415155
+   },
+   {
+    "threshold": 16,
+    "float_margin": 1.516533197141161,
+    "frac_exit": 0.1835,
+    "acc": 0.711,
+    "acc_exited": 0.8174386920980926,
+    "avg_macs": 409424.448,
+    "mac_saving": 0.16035477096731865
+   },
+   {
+    "threshold": 24,
+    "float_margin": 2.2747997957117416,
+    "frac_exit": 0.089,
+    "acc": 0.7245,
+    "acc_exited": 0.9157303370786517,
+    "avg_macs": 449692.032,
+    "mac_saving": 0.07777424858905368
+   },
+   {
+    "threshold": 32,
+    "float_margin": 3.033066394282322,
+    "frac_exit": 0.0525,
+    "acc": 0.728,
+    "acc_exited": 0.9523809523809523,
+    "avg_macs": 465245.12,
+    "mac_saving": 0.04587806798792493
+   },
+   {
+    "threshold": 48,
+    "float_margin": 4.549599591423483,
+    "frac_exit": 0.026,
+    "acc": 0.729,
+    "acc_exited": 1.0,
+    "avg_macs": 476537.088,
+    "mac_saving": 0.022720567003543746
+   },
+   {
+    "threshold": 64,
+    "float_margin": 6.066132788564644,
+    "frac_exit": 0.011,
+    "acc": 0.729,
+    "acc_exited": 1.0,
+    "avg_macs": 482928.768,
+    "mac_saving": 0.009612547578422448
+   },
+   {
+    "threshold": 96,
+    "float_margin": 9.099199182846966,
+    "frac_exit": 0.0005,
+    "acc": 0.729,
+    "acc_exited": 1.0,
+    "avg_macs": 487402.944,
+    "mac_saving": 0.0004369339808373285
+   },
+   {
+    "threshold": 128,
+    "float_margin": 12.132265577129289,
+    "frac_exit": 0.0,
+    "acc": 0.729,
+    "acc_exited": null,
+    "avg_macs": 487616.0,
+    "mac_saving": 0.0
+   },
+   {
+    "threshold": 256,
+    "float_margin": 24.264531154258577,
+    "frac_exit": 0.0,
+    "acc": 0.729,
+    "acc_exited": null,
+    "avg_macs": 487616.0,
+    "mac_saving": 0.0
+   }
+  ]
+ },
+ "seconds": 2719.6350634098053
+}

@@ -1,0 +1,13 @@
+{
+ "note": "adaptive slice on gf180mcuC (open_pdks 1.0.471), gf180mcu_fd_sc_mcu7t5v0, CLOCK_PERIOD=20 ns, FP_CORE_UTIL 45 % (relative sizing, not a TT tile). State after CTS + global-route resizer (mid-PnR STA, tt_025C_5v00 liberty = this PDK build's nominal corner; estimated global-route parasitics). Flow stopped before detailed routing to free CPU.",
+ "synth_cell_area_um2": 463070.85,
+ "design__die__area_um2": 1074920,
+ "design__core__area_um2": 1025680,
+ "design__instance__area__stdcell_um2": 577540,
+ "design__instance__count__stdcell": 29478,
+ "design__instance__utilization": 0.563,
+ "timing__setup__ws__corner:nom_tt_025C_5v00": -7.1314,
+ "fmax_tt_5v0_estimate_MHz": 36.9,
+ "timing__hold__ws__corner:nom_tt_025C_5v00": 0.35944,
+ "power__total_vectorless_W": 0.146161
+}

@@ -1,0 +1,2 @@
+{"//": "INT8-only baseline core (ADAPTIVE=0, COUNTERS=0), same wrapper, 50 MHz, TT 8x2 die",
+ "VERILOG_DEFINES": ["NRV_ASIC", "NRV_ICG_SKY130", "NRV_BASELINE"]}

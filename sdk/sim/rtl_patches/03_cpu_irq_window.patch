@@ -1,0 +1,16 @@
+--- a/rtl/cpu_core_pipeline.v	2026-12-19 13:12:38.433994822 +0530
++++ b/rtl/cpu_core_pipeline.v	2026-12-19 13:12:38.525788856 +0530
+@@ -573,8 +573,11 @@
+         .is_exception(idex_is_ecall && idex_valid && !stall_idex_exmem),
+         .ex_cause(ex_cause),
+         .mret_exec(idex_is_mret && idex_valid && !stall_idex_exmem),
+-        .ext_irq(ext_irq),
+-        .tmr_irq(tmr_irq),
++        // [SDK sim fix] accept interrupts only when EX holds a valid, non-stalled
++        // instruction: mepc = idex_pc is then exactly the first un-executed instruction
++        // (a bubble carries a stale PC; a stalled EX op would complete AND be replayed).
++        .ext_irq(ext_irq & idex_valid & ~stall_idex_exmem),
++        .tmr_irq(tmr_irq & idex_valid & ~stall_idex_exmem),
+         .cycle_count(perf_cycle),
+         .instr_count(perf_instr),
+         .trap_take(trap_take),

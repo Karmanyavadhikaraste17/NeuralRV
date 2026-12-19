@@ -1,0 +1,2 @@
+{"//": "adaptive core, 100 MHz target (10 ns), TT 8x2 die; one antenna re-route pass",
+ "CLOCK_PERIOD": 10, "DRT_ANTENNA_REPAIR_ITERS": 1}

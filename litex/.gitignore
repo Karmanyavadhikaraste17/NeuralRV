@@ -1,0 +1,8 @@
+build/
+*.o
+*.d
+*.elf
+*.bin
+*.map
+synth/out/
+sim/results.csv.tmp

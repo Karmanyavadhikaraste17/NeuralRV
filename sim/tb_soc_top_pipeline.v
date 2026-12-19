@@ -1,92 +1,97 @@
 `timescale 1ns/1ps
-
+// =============================================================================
+// tb_soc_top_pipeline -- full-SoC self-checking regression (rewritten Dec 2026)
+// Runs the firmware image ./program.hex (built from sim/fw/soc_smoke.c by
+// scripts/build_sim_fw.sh) on soc_top_pipeline at a nominal 12.5 MHz.
+// PASS criteria: GPIO_OUT[3:0] == 0xF, mailbox magic 0x600DCAFE with 0 fails,
+// and the UART line "NRV OK" decoded from uart_tx.
+// =============================================================================
 module tb_soc_top_pipeline;
-    reg clk;
-    reg rst_n;
+    localparam integer CLK_HZ  = 12_500_000;
+    localparam real    CLK_NS  = 1.0e9 / CLK_HZ;
+    localparam integer BAUD    = 115200;
 
-    // GPIO output
-    wire [31:0] gpio_out;
-    
-    // UART signals
+    reg clk = 1'b0;
+    reg rst_n = 1'b0;
+    reg uart_rx = 1'b1;
+    wire [31:0] gpio_out, gpio_oe;
     wire uart_tx;
-    reg  uart_rx;
+    wire [63:0] cycle_count, instr_count;
 
-    // Instantiate Top
     soc_top_pipeline #(
-        .CLK_FREQ(12500000)
+        .CLK_FREQ(CLK_HZ),
+        .BAUD_RATE(BAUD),
+        .FIRMWARE_HEX("program.hex"),
+        .DMEM_INIT_HEX("program.hex")
     ) dut (
-        .clk(clk),
-        .rst_n(rst_n),
-        .gpio_in(32'd0),
-        .gpio_out(gpio_out),
-        .uart_tx(uart_tx),
-        .uart_rx(uart_rx)
+        .clk(clk), .rst_n(rst_n),
+        .gpio_oe(gpio_oe), .gpio_out(gpio_out), .gpio_in(32'd0),
+        .uart_tx(uart_tx), .uart_rx(uart_rx),
+        .hex0(), .hex1(), .hex2(), .hex3(), .hex4(), .hex5(), .hex6(), .hex7(),
+        .uart_irq(), .timer_irq(), .npu_irq(),
+        .cycle_count(cycle_count), .instr_count(instr_count)
     );
 
-    // Clock gen: 12.5 MHz -> 80ns period (40ns half-period)
-    initial clk = 0;
-    always #40 clk = ~clk;
+    always #(CLK_NS / 2.0) clk = ~clk;
 
-    // Load DMEM with rodata mirror
+    // ---------------- UART receiver (8N1) ----------------
+    localparam real BIT_NS = 1.0e9 / BAUD;
+    reg [8*64-1:0] uart_line = 0;
+    integer        uart_chars = 0;
+    reg [7:0]      rx_byte;
+    integer        b;
     initial begin
-        #1;
-        $readmemh("program.hex", dut.u_dmem.u_mem.mem);
-        $display("CHECK: mem[547] = %h", dut.u_dmem.u_mem.mem[547]);
-    end
-
-    // Dump VCD
-    initial begin
-        $dumpfile("wave_nn_inference.vcd");
-        $dumpvars(0, tb_soc_top_pipeline);
-    end
-
-    // ASCII Decoder for UART TX
-    reg [7:0] rx_byte;
-    integer bit_idx;
-    real BAUD_BIT_PERIOD = 8640.0; // 115200 baud for 12.5MHz
-    
-    initial begin
-        rx_byte = 0;
         forever begin
             @(negedge uart_tx);
-            #(BAUD_BIT_PERIOD + BAUD_BIT_PERIOD/2.0); // start bit + half
-            for (bit_idx=0; bit_idx<8; bit_idx=bit_idx+1) begin
-                rx_byte[bit_idx] = uart_tx;
-                #(BAUD_BIT_PERIOD);
-            end
-            if (rx_byte == 8'h0A || rx_byte == 8'h0D) begin
-                // Ignore newline in simulation log if you want, or print
-                $write("\n# [UART TX] ");
-            end else begin
-                $write("[%02h]", rx_byte);
-            end
+            #(BIT_NS * 1.5);
+            for (b = 0; b < 8; b = b + 1) begin rx_byte[b] = uart_tx; #(BIT_NS); end
+            uart_line = {uart_line[8*63-1:0], rx_byte};
+            uart_chars = uart_chars + 1;
+            if (rx_byte == 8'h0A) $display("[UART] line received");
         end
     end
 
-    // Main sequence
+    // ---------------- mailbox ----------------
+    localparam integer MB = 32'h3F00 >> 2;  // 0x2000_3F00 aliases DMEM word 0xFC0
+    function [31:0] mb(input integer k); mb = dut.u_dmem_slave.u_mem.mem[MB + k]; endfunction
+
+    integer max_cycles;
+    integer errors = 0;
     initial begin
-        rst_n = 0;
-        uart_rx = 1;
+        if (!$value$plusargs("MAXCYC=%d", max_cycles)) max_cycles = 400000;
         repeat (10) @(posedge clk);
-        rst_n = 1;
-
-        $display("==========================================================");
-        $display(" RISC-V SoC + NPU -> Neural Network Inference Test");
-        $display("==========================================================");
-
-        // Wait for firmware to assert ALL LEDS ON
-        wait(gpio_out == 32'h0000000F);
-        
-        $display("\n\n==========================================================");
-        $display(" RESULT: PASS -> Neural Network inference is WORKING!");
-        $display("==========================================================");
-        $finish;
-    end
-    
-    // Timeout
-    initial begin
-        #100_000_000;
-        $display("\n\nTIMEOUT!");
+        rst_n = 1'b1;
+        fork : run
+            begin
+                wait (gpio_out[3:0] == 4'hF || gpio_out[3:0] == 4'hA);
+                disable run;
+            end
+            begin
+                repeat (max_cycles) @(posedge clk);
+                $display("TEST FAILED: timeout after %0d cycles, GPIO_OUT=%h, pc0=%h", max_cycles, gpio_out, dut.u_cpu0.pc);
+                $finish;
+            end
+        join
+        // let the UART line drain
+        repeat (12000) @(posedge clk);
+        $display("---------------------------------------------------------------");
+        $display(" SoC smoke result: GPIO_OUT=%h  cycles=%0d  instret(hart0)=%0d", gpio_out, cycle_count, instr_count);
+        $display("  magic=%h fails=%0d failmask=%b hartid=%0d dma_status=%h", mb(0), mb(1), mb(2), mb(9), mb(10));
+        $display("  checks=%0d first_failing_check=%0d  T2 out0=%0d", mb(12), mb(11), $signed(mb(8)));
+        $display("  16x16 INT8 GEMV  software : %0d cycles, %0d instructions", mb(3), mb(6));
+        $display("  16x16 INT8 GEMV  NPU(4x4) : %0d cycles, %0d instructions (NPU compute-state cycles %0d)", mb(4), mb(7), mb(5));
+        if (mb(4) != 0)
+            $display("  speed-up NPU vs SW (end-to-end, incl. MMIO) = %0.2fx", mb(3) * 1.0 / mb(4));
+        $display("  data movement (64 words): MMIO wr %0d cyc, MMIO rd %0d cyc, DMEM rd (cached) %0d cyc, DMA DMEM->NPU %0d cyc",
+                 mb(13), mb(14), mb(16), mb(15));
+        $display("  UART tail: \"%0s\"", uart_line);
+        $display("---------------------------------------------------------------");
+        if (gpio_out[3:0] != 4'hF) errors = errors + 1;
+        if (mb(0) != 32'h600DCAFE || mb(1) != 0) errors = errors + 1;
+        if (uart_line[8*7-1:0] != "NRV OK\n") begin
+            errors = errors + 1; $display("  UART line mismatch");
+        end
+        if (errors == 0) $display("TEST PASSED"); else $display("TEST FAILED");
         $finish;
     end
 endmodule

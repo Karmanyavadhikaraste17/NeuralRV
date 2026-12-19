@@ -1,0 +1,14 @@
+--- a/rtl/axi4_interconnect.v	2026-12-19 13:00:52.658130383 +0530
++++ b/rtl/axi4_interconnect.v	2026-12-19 13:00:59.152833901 +0530
+@@ -362,7 +362,10 @@
+                        (aw_target == 4'd12) ? S12_AWREADY :
+                        err_awready;
+ 
+-    assign M_WREADY = (w_route == 4'd0) ? S0_WREADY :
++    // [SDK sim fix] only report WREADY once the W route is latched (the AW handshake
++    // cycle does not forward WVALID, so an idle-high slave WREADY would be lost).
++    assign M_WREADY = !valid_w_route ? 1'b0 :
++                      (w_route == 4'd0) ? S0_WREADY :
+                       (w_route == 4'd1) ? S1_WREADY :
+                       (w_route == 4'd2) ? S2_WREADY :
+                       (w_route == 4'd3) ? S3_WREADY :

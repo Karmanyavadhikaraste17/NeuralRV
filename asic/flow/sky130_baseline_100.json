@@ -1,0 +1,2 @@
+{"//": "INT8-only baseline, 100 MHz attempt", "CLOCK_PERIOD": 10,
+ "VERILOG_DEFINES": ["NRV_ASIC", "NRV_ICG_SKY130", "NRV_BASELINE"]}

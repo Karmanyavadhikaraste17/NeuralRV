@@ -1,0 +1,84 @@
+147. Printing statistics.
+
+=== tt_um_neuralrv_vmm ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+    15517        - wires
+    15552        - wire bits
+     1250        - public wires
+     1285        - public wire bits
+        8        - ports
+       43        - port bits
+    15533 1.65E+05 cells
+       11  137.632   sky130_fd_sc_hd__a2111o_2
+      159 1.59E+03   sky130_fd_sc_hd__a211o_2
+      134 1.68E+03   sky130_fd_sc_hd__a211oi_2
+      148 1.48E+03   sky130_fd_sc_hd__a21bo_2
+       45  506.736   sky130_fd_sc_hd__a21boi_2
+      524 4.59E+03   sky130_fd_sc_hd__a21o_2
+      448 3.92E+03   sky130_fd_sc_hd__a21oi_2
+      132 1.49E+03   sky130_fd_sc_hd__a221o_2
+        1   15.014   sky130_fd_sc_hd__a221oi_2
+      552 5.53E+03   sky130_fd_sc_hd__a22o_2
+      136  1.7E+03   sky130_fd_sc_hd__a22oi_2
+       49  551.779   sky130_fd_sc_hd__a2bb2o_2
+        4   45.043   sky130_fd_sc_hd__a311o_2
+      131  1147.35   sky130_fd_sc_hd__a31o_2
+       21  262.752   sky130_fd_sc_hd__a31oi_2
+      181 2.04E+03   sky130_fd_sc_hd__a32o_2
+        6   67.565   sky130_fd_sc_hd__a41o_2
+      844 6.34E+03   sky130_fd_sc_hd__and2_2
+      322 2.82E+03   sky130_fd_sc_hd__and2b_2
+      368  2762.65   sky130_fd_sc_hd__and3_2
+       27  270.259   sky130_fd_sc_hd__and3b_2
+      284 2.84E+03   sky130_fd_sc_hd__and4_2
+      127 1.43E+03   sky130_fd_sc_hd__and4b_2
+       90  1126.08   sky130_fd_sc_hd__and4bb_2
+        3   15.014   sky130_fd_sc_hd__buf_2
+       13   48.797   sky130_fd_sc_hd__conb_1
+     1221 3.21E+04   sky130_fd_sc_hd__dfrtp_2
+       29  761.981   sky130_fd_sc_hd__dfstp_2
+      471 1.77E+03   sky130_fd_sc_hd__inv_2
+     1054 1.19E+04   sky130_fd_sc_hd__mux2_1
+       48 1.08E+03   sky130_fd_sc_hd__mux4_2
+     1323 8.28E+03   sky130_fd_sc_hd__nand2_2
+      309 2.71E+03   sky130_fd_sc_hd__nand2b_2
+      289 2.89E+03   sky130_fd_sc_hd__nand3_2
+        4   45.043   sky130_fd_sc_hd__nand3b_2
+       26  325.312   sky130_fd_sc_hd__nand4_2
+     1291 8.08E+03   sky130_fd_sc_hd__nor2_2
+      198 1.98E+03   sky130_fd_sc_hd__nor3_2
+       11  137.632   sky130_fd_sc_hd__nor3b_2
+        6   75.072   sky130_fd_sc_hd__nor4_2
+        1   15.014   sky130_fd_sc_hd__nor4b_2
+      182 1.82E+03   sky130_fd_sc_hd__o211a_2
+       82 1.03E+03   sky130_fd_sc_hd__o211ai_2
+      364 3.19E+03   sky130_fd_sc_hd__o21a_2
+      484 4.24E+03   sky130_fd_sc_hd__o21ai_2
+      121 1.21E+03   sky130_fd_sc_hd__o21ba_2
+       24  270.259   sky130_fd_sc_hd__o21bai_2
+       80  900.864   sky130_fd_sc_hd__o221a_2
+        1   15.014   sky130_fd_sc_hd__o221ai_2
+      162 1.62E+03   sky130_fd_sc_hd__o22a_2
+       32  400.384   sky130_fd_sc_hd__o22ai_2
+      195  2.2E+03   sky130_fd_sc_hd__o2bb2a_2
+        1   15.014   sky130_fd_sc_hd__o2bb2ai_2
+        2   22.522   sky130_fd_sc_hd__o311a_2
+       27  270.259   sky130_fd_sc_hd__o31a_2
+       11  137.632   sky130_fd_sc_hd__o31ai_2
+       18  202.694   sky130_fd_sc_hd__o32a_2
+        4   50.048   sky130_fd_sc_hd__o41a_2
+      886 5.54E+03   sky130_fd_sc_hd__or2_2
+      384 2.88E+03   sky130_fd_sc_hd__or3_2
+       45  394.128   sky130_fd_sc_hd__or3b_2
+       36  315.302   sky130_fd_sc_hd__or4_2
+       24   240.23   sky130_fd_sc_hd__or4b_2
+        6   75.072   sky130_fd_sc_hd__or4bb_2
+      973 1.58E+04   sky130_fd_sc_hd__xnor2_2
+      348 5.66E+03   sky130_fd_sc_hd__xor2_2
+
+   Chip area for module '\tt_um_neuralrv_vmm': 165019.516800
+     of which used for sequential elements: 32844.000000 (19.90%)
+

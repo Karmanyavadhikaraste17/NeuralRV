@@ -1,0 +1,153 @@
+// =============================================================================
+// Module Name: eth_mac_controller
+// Subsystem:   Ethernet Communications Subsystem / AXI4 Interconnect Slave 10
+//
+// Architectural Purpose:
+//   Provides the 10/100/1000 Mbps Ethernet Media Access Controller (MAC)
+//   interface for high-speed network connectivity. In the current system
+//   architecture, this module functions as an AXI4 memory-mapped slave stub
+//   occupying the physical address space 0xB000_0000 - 0xB000_0FFF (Slave Port 10
+//   of axi4_interconnect). It implements compliant AXI4 protocol handshaking to
+//   reliably process read and write transactions directed to MAC configuration,
+//   buffer descriptors, and PHY management registers, returning benign OKAY
+//   responses with the signature 0xDEADBEEF to prevent system interconnect stalls.
+//
+// Clock & Reset Domains:
+//   clk:   Synchronous system clock.
+//   rst_n: Asynchronous active-low system reset.
+//
+// Bus Interface & Protocols:
+//   - AXI4 Slave Control & Status Interface:
+//     * Write Address (AW) Channel: S_AWID, S_AWADDR, S_AWLEN, S_AWSIZE, S_AWBURST,
+//       S_AWLOCK, S_AWCACHE, S_AWPROT, S_AWQOS, S_AWVALID, S_AWREADY.
+//     * Write Data (W) Channel: S_WDATA, S_WSTRB, S_WLAST, S_WVALID, S_WREADY.
+//     * Write Response (B) Channel: S_BID, S_BRESP, S_BVALID, S_BREADY.
+//     * Read Address (AR) Channel: S_ARID, S_ARADDR, S_ARLEN, S_ARSIZE, S_ARBURST,
+//       S_ARLOCK, S_ARCACHE, S_ARPROT, S_ARQOS, S_ARVALID, S_ARREADY.
+//     * Read Data (R) Channel: S_RID, S_RDATA, S_RRESP, S_RLAST, S_RVALID, S_RREADY.
+//   - Interrupt Interface:
+//     * irq: Ethernet frame TX/RX interrupt line (tied to 1'b0).
+//
+// Parameters:
+//   ID_WIDTH: Width of AXI4 transaction transaction identifiers (default 4).
+// =============================================================================
+
+module eth_mac_controller #(
+    parameter ID_WIDTH = 4
+) (
+    input wire clk,
+    input wire rst_n,
+
+    // AXI4 Slave interface (Control & Status Registers)
+    input  wire [ID_WIDTH-1:0] S_AWID,
+    input  wire [31:0]         S_AWADDR,
+    input  wire [7:0]          S_AWLEN,
+    input  wire [2:0]          S_AWSIZE,
+    input  wire [1:0]          S_AWBURST,
+    input  wire                S_AWLOCK,
+    input  wire [3:0]          S_AWCACHE,
+    input  wire [2:0]          S_AWPROT,
+    input  wire [3:0]          S_AWQOS,
+    input  wire                S_AWVALID,
+    output reg                 S_AWREADY,
+
+    input  wire [31:0]         S_WDATA,
+    input  wire [3:0]          S_WSTRB,
+    input  wire                S_WLAST,
+    input  wire                S_WVALID,
+    output reg                 S_WREADY,
+
+    output reg  [ID_WIDTH-1:0] S_BID,
+    output wire [1:0]          S_BRESP,
+    output reg                 S_BVALID,
+    input  wire                S_BREADY,
+
+    input  wire [ID_WIDTH-1:0] S_ARID,
+    input  wire [31:0]         S_ARADDR,
+    input  wire [7:0]          S_ARLEN,
+    input  wire [2:0]          S_ARSIZE,
+    input  wire [1:0]          S_ARBURST,
+    input  wire                S_ARLOCK,
+    input  wire [3:0]          S_ARCACHE,
+    input  wire [2:0]          S_ARPROT,
+    input  wire [3:0]          S_ARQOS,
+    input  wire                S_ARVALID,
+    output reg                 S_ARREADY,
+
+    output reg  [ID_WIDTH-1:0] S_RID,
+    output wire [31:0]         S_RDATA,
+    output wire [1:0]          S_RRESP,
+    output wire                S_RLAST,
+    output reg                 S_RVALID,
+    input  wire                S_RREADY,
+
+    output wire                irq
+);
+
+    // -------------------------------------------------------------------------
+    // AXI4 Slave Protocol Handshake Logic
+    // Manages write and read address/data channel protocol assertions.
+    // Confirms transactions cleanly, returning valid response handshakes.
+    // -------------------------------------------------------------------------
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            S_AWREADY <= 1'b0;
+            S_WREADY  <= 1'b0;
+            S_BVALID  <= 1'b0;
+            S_BID     <= {ID_WIDTH{1'b0}};
+            S_ARREADY <= 1'b0;
+            S_RVALID  <= 1'b0;
+            S_RID     <= {ID_WIDTH{1'b0}};
+        end else begin
+            // --- Write Address Channel Handshake ---
+            if (S_AWVALID && !S_AWREADY) begin
+                S_AWREADY <= 1'b1;
+                S_BID     <= S_AWID; // Capture transaction ID for write response
+            end else begin
+                S_AWREADY <= 1'b0;
+            end
+
+            // --- Write Data Channel Handshake ---
+            if (S_WVALID && !S_WREADY) begin
+                S_WREADY <= 1'b1;
+            end else begin
+                S_WREADY <= 1'b0;
+            end
+
+            // --- Write Response Channel Handshake ---
+            if (S_AWVALID && S_WVALID && !S_BVALID) begin
+                S_BVALID <= 1'b1;
+            end else if (S_BREADY) begin
+                S_BVALID <= 1'b0;
+            end
+            
+            // --- Read Address Channel Handshake ---
+            if (S_ARVALID && !S_ARREADY) begin
+                S_ARREADY <= 1'b1;
+                S_RID     <= S_ARID; // Capture transaction ID for read response
+            end else begin
+                S_ARREADY <= 1'b0;
+            end
+
+            // --- Read Data Channel Handshake ---
+            if (S_ARVALID && !S_RVALID) begin
+                S_RVALID <= 1'b1;
+            end else if (S_RREADY) begin
+                S_RVALID <= 1'b0;
+            end
+        end
+    end
+
+    // Constant Response Drive:
+    // BRESP: 2'b00 (OKAY response indicating successful write completion)
+    // RRESP: 2'b00 (OKAY response indicating successful read transfer)
+    // RLAST: 1'b1  (Single beat transfer assertion)
+    // RDATA: 32'hDEADBEEF (Unpopulated Ethernet controller signature)
+    // irq:   1'b0  (No pending interrupt)
+    assign S_BRESP = 2'b00;
+    assign S_RRESP = 2'b00;
+    assign S_RLAST = 1'b1;
+    assign S_RDATA = 32'hDEADBEEF;
+    assign irq     = 1'b0;
+
+endmodule

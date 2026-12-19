@@ -1,0 +1,59 @@
+# Tiny Tapeout project information (yaml_version 6 format of the TT template).
+# Copy to the root of a repository created from the TT verilog template
+# (https://github.com/TinyTapeout/ttsky-verilog-template), with src/ and test/.
+project:
+  title:        "NeuralRV adaptive INT8/INT4 VMM slice"
+  author:       "FILL IN"
+  discord:      ""
+  description:  "4x4 weight-stationary INT8 VMM (W8A8 / W4A8), zero-skip with operand isolation, row clock gating, bit-exact requant, confidence-margin early exit, activity counters"
+  language:     "Verilog"
+  clock_hz:     50000000
+
+  # 8x2 = 16 tiles (~1378 x 226 um on sky130). See asic/README.md (area table).
+  tiles: "8x2"
+
+  top_module:  "tt_um_neuralrv_vmm"
+
+  source_files:
+    - "tt_um_neuralrv_vmm.v"
+    - "nrv_vmm_core.v"
+    - "nrv_vmm_row.v"
+    - "nrv_icg.v"
+    - "nrv_requant.v"
+    - "nrv_requant_mc.v"
+    - "nrv_confidence.v"
+
+# Pinout (see docs/info.md for the command set)
+pinout:
+  # Inputs
+  ui[0]: "D0 (command/payload byte)"
+  ui[1]: "D1"
+  ui[2]: "D2"
+  ui[3]: "D3"
+  ui[4]: "D4"
+  ui[5]: "D5"
+  ui[6]: "D6"
+  ui[7]: "D7"
+
+  # Outputs
+  uo[0]: "Q0 (read byte at RA)"
+  uo[1]: "Q1"
+  uo[2]: "Q2"
+  uo[3]: "Q3"
+  uo[4]: "Q4"
+  uo[5]: "Q5"
+  uo[6]: "Q6"
+  uo[7]: "Q7"
+
+  # Bidirectional pins
+  uio[0]: "WR strobe (in, rising edge consumes ui_in)"
+  uio[1]: "RD strobe (in, rising edge increments RA)"
+  uio[2]: ""
+  uio[3]: ""
+  uio[4]: "BUSY (out)"
+  uio[5]: "DONE (out)"
+  uio[6]: "EXIT (out, confidence margin >= threshold)"
+  uio[7]: "ESCALATE (out, re-run in W8A8 requested)"
+
+# Do not change!
+yaml_version: 6

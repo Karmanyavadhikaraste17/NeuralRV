@@ -1,0 +1,11 @@
+{
+ "note": "adaptive slice, CLOCK_PERIOD=10 ns; state after CTS + global-route resizer (step 39 STA, nom_tt_025C_1v80 only; estimated global-route parasitics, not post-route SPEF)",
+ "synth_cell_area_um2": 200669.96,
+ "design__instance__area__stdcell": 236433,
+ "design__instance__count__stdcell": 25854,
+ "design__instance__utilization": 0.847757,
+ "timing__setup__ws__corner:nom_tt_025C_1v80": -6.107019,
+ "critical_path_arrival_ns": 17.294,
+ "fmax_tt_estimate_MHz": 62.1,
+ "timing__hold__ws__corner:nom_tt_025C_1v80": 0.306552
+}

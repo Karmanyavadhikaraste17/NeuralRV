@@ -1,0 +1,48 @@
+{
+ "params": 22604,
+ "macs": 2656768,
+ "arena": 16000,
+ "bitexact": {
+  "ref": [
+   100,
+   100
+  ],
+  "npu_emul": [
+   100,
+   100
+  ]
+ },
+ "rv32": {
+  "model": {
+   "text": 652,
+   "rodata": 27824,
+   "data": 0,
+   "bss": 16000
+  },
+  "lib": {
+   "text": 4992,
+   "rodata": 0,
+   "data": 0,
+   "bss": 0
+  },
+  "linked": true,
+  "link_err": ""
+ },
+ "rv32_npu": {
+  "model": {
+   "text": 684,
+   "rodata": 27824,
+   "data": 0,
+   "bss": 16064
+  },
+  "lib": {
+   "text": 7324,
+   "rodata": 0,
+   "data": 0,
+   "bss": 4
+  },
+  "linked": true,
+  "link_err": ""
+ },
+ "note": "random weights (build/bit-exact test only)"
+}
