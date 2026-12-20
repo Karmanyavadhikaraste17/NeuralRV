@@ -58,7 +58,7 @@ case "$SIM" in
           "$HERE/tb_sdk.v" "${SRCS[@]}" 2> "$OUT/iverilog.log" || { cat "$OUT/iverilog.log"; exit 1; }
       echo "$STAMP_NEW" > "$OUT/.stamp"
     fi
-    vvp -n "$OUT/tb.vvp" +cycles="$CYCLES" "$@" | grep -v -E '^\[[0-9]+\] DMA|^VCD'
+    vvp -n "$OUT/tb.vvp" +cycles="$CYCLES" "$@" | grep -a -v -E '^\[[0-9]+\] DMA|^VCD'
     ;;
   verilator)
     if [ $REBUILD = 1 ] || [ ! -x "$OUT/obj_dir/Vtb" ]; then
@@ -68,7 +68,7 @@ case "$SIM" in
           || { tail -40 "$OUT/verilator.log"; exit 1; }
       echo "$STAMP_NEW" > "$OUT/.stamp"
     fi
-    "$OUT/obj_dir/Vtb" +cycles="$CYCLES" "$@" | grep -v -E '^\[[0-9]+\] DMA'
+    "$OUT/obj_dir/Vtb" +cycles="$CYCLES" "$@" | grep -a -v -E '^\[[0-9]+\] DMA'
     ;;
   *) echo "SIM must be iverilog or verilator"; exit 1;;
 esac
