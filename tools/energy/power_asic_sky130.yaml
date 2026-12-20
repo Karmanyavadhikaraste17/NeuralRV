@@ -1,0 +1,17 @@
+# Per-component power for tools/energy/estimate.py - SKY130 ASIC (level 3: post-layout).
+#
+# NPU numbers: asic/README.md section 5, post-layout OpenROAD report_power with gate-level
+# VCD activity, tt_025C_1v80, 50 MHz, adaptive NPU tile (nrv_vmm): idle (clock running)
+# 4.07 mW, dense W4A8 14.29 mW, dense W8A8 13.44 mW. Leakage ~0.1-0.3 uW (negligible).
+# The CPU / SoC has NOT been through the ASIC flow: core_* values are ASSUMPTIONS
+# (placeholders) and must be replaced before any claim is made.
+platform: "SKY130 (sky130_fd_sc_hd, tt 1.8 V), adaptive NPU tile post-layout; CPU = placeholder"
+source: "asic/README.md section 5 (NPU); ASSUMPTION for CPU/SoC"
+clk_hz: 50000000
+static_mw: 0.0003            # NPU tile leakage (tt); SoC leakage not characterised
+io_mw: 0.0                   # pads not modelled
+core_active_mw: 5.0          # ASSUMPTION: small RV32IM core + SRAM @50 MHz on SKY130 (not measured)
+core_sleep_mw: 0.05          # ASSUMPTION: core clock-gated by WFI (ICG, NRV_ASIC), leakage + always-on logic
+npu_on_mw: 4.07              # measured: NPU tile idle with clock running (charged per NPU-clock-on cycle)
+npu_busy_extra_mw: 10.22     # measured: dense W4A8 14.29 - idle 4.07 (charged per accelerator-busy cycle)
+sensors_mw: 1.56             # ASSUMPTION (datasheet typ.): ADXL345 + INA226

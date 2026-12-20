@@ -15,6 +15,7 @@ Changes vs. the original hand-generated file (Dec 2026, see docs/RTL_FIXES.md):
   * Address decode uses fixed bit-field compares instead of a 13-deep chain of
     32-bit magnitude comparators (shallower logic, same map).
   * Slave 13 = DMA configuration port at 0x8000_6000 (was not reachable).
+  * Slave 14 = power-management unit at 0x8000_5000 (Dec 2026, rtl/axi4_pmu_slave.v).
 
 Usage: python3 scripts/gen_axi4_interconnect.py [out.v]
 """
@@ -36,6 +37,7 @@ SLAVES = [
     (11, "SPI/QSPI (STUB)",              0xC0000000, 0x1000,     "a[31:12] == 20'hC0000"),
     (12, "MIPI CSI-2 RX (STUB)",         0xD0000000, 0x1000,     "a[31:12] == 20'hD0000"),
     (13, "DMA configuration registers",  0x80006000, 0x1000,     "a[31:12] == 20'h80006"),
+    (14, "Power-management unit (PMU)",  0x80005000, 0x1000,     "a[31:12] == 20'h80005"),
 ]
 N = len(SLAVES)
 ERR = 15

@@ -63,6 +63,9 @@ if command -v verilator >/dev/null 2>&1; then
         fi
     done
     if [ $lint_fail -eq 0 ]; then record "verilator lint (all modules)" PASS; else record "verilator lint (all modules)" "FAIL (see lint.log)"; fi
+    if verilator --lint-only -Wall "$ROOT/scripts/verilator_lint.vlt" -DNEURALRV_QUARTUS_BRAM -DNRV_ASIC --top-module soc_top_pipeline "${RTL[@]}" > lint_qbram_asic.log 2>&1; then
+        record "verilator lint soc_top (QUARTUS_BRAM, NRV_ASIC)" PASS
+    else record "verilator lint soc_top (QUARTUS_BRAM, NRV_ASIC)" "FAIL (see lint_qbram_asic.log)"; fi
     if verilator --lint-only -Wall "$ROOT/scripts/verilator_lint.vlt" -DNRV_NPU_V2 --top-module soc_top_pipeline "${RTL[@]}" "${V2_RTL[@]}" > lint_v2.log 2>&1; then
         record "verilator lint soc_top_pipeline (NRV_NPU_V2)" PASS
     else record "verilator lint soc_top_pipeline (NRV_NPU_V2)" "FAIL (see lint_v2.log)"; fi
@@ -108,6 +111,10 @@ if [ $RUN_SOC -eq 1 ]; then
         run_tb tb_fpga_top_50MHz     tb_fpga_top_pipeline "$ROOT/sim/tb_fpga_top_pipeline.v" "${RTL[@]}"
         IV_SAVE="$IV"; IV="$IV -DNEURALRV_USE_ALTPLL"
         run_tb tb_fpga_top_25MHz_pll tb_fpga_top_pipeline "$ROOT/sim/tb_fpga_top_pipeline.v" "$ROOT/sim/altpll_sim_stub.v" "${RTL[@]}"
+        IV="$IV_SAVE"
+        # Quartus block-RAM path of data_mem.v (4 byte lanes, `define NEURALRV_QUARTUS_BRAM, Dec 2026)
+        IV="$IV -DNEURALRV_QUARTUS_BRAM"
+        run_tb tb_soc_top_quartus_bram tb_soc_top_pipeline "$ROOT/sim/tb_soc_top_pipeline.v" "${RTL[@]}"
         IV="$IV_SAVE"
         grep -E "GEMV|speed-up" tb_soc_top_pipeline.log 2>/dev/null | sed 's/^/     /'
     else

@@ -1,52 +1,42 @@
-# Vibration bearing-fault 1D-CNN - results
+# Vibration bearing-fault 1D-CNN - results on REAL data (CWRU)
 
-**Data: SYNTHETIC (physics-based generator, vibration_data.py) - CWRU download blocked.** train 10000 / test 2000 windows of 1024 samples @ 12 kHz, 4 classes (normal, inner race, ball, outer race).
+**Data: Case Western Reserve University bearing data, 12 kHz drive end, 10 classes** (normal + ball / inner race / outer race @6:00 x 0.007/0.014/0.021 in, loads 0-3 hp, 40 recordings). Fetched from a GitHub mirror (the CWRU site returned 403 from the build machine), sha256-verified (`download_cwru.sh`, `cwru_meta/SHA256SUMS`).
 
-Numbers are produced by `python models/vibration/train.py`; int8 accuracy is the bit-exact golden model (identical to the generated C).
+Split **in time** per recording (train 0-60 %, val 60-70 %, test 70-100 % of the first 10 s), so no test sample overlaps training data. 1024-sample windows, per-window mean/RMS normalisation (front end, `cwru.py`). Test: 2760 windows; *noisy* = AWGN, per-window SNR ~ U[-4, 8] dB; *hard* = SNR ~ U[-10, -2] dB (partly outside the [-6, 10] dB training augmentation). One training seed; with n = 2760 the standard error of an accuracy near 99 % is ~0.2 pp (near 86 %: ~0.7 pp).
 
-## Main model (int8, no exit)
+All int8 numbers come from the bit-exact golden model, which equals the generated C (checked below).
 
-| metric | value |
-|---|---|
-| params | 7380 |
-| MACs / inference | 487552 |
-| float accuracy | 73.40% |
-| int8 accuracy | 72.90% |
-| arena (peak activation SRAM) | 6144 B |
-| rv32im .text model / nrv_nn | 488 / 4992 B |
-| rv32im .rodata (weights+params) | 8508 B |
-| C bit-exact vs golden (ref / NPU-emul) | 120/120 / 120/120 |
+Float reference (BN-folded): base 99.89% / 99.42% / 85.76%; small 99.86% / 98.77% / 84.17% (clean / noisy / hard).
 
-int8 confusion matrix (rows = true, cols = predicted; normal, inner_race, ball, outer_race):
+| model | weights | params | MACs | acc clean | acc noisy | acc hard | arena B | C bit-exact ref / NPU-emul | rv32 .text model+lib | .rodata | own-SoC IMEM / DMEM (fits?) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `vibnet_cwru` | INT8 | 7578 | 487744 | 99.96% | 99.31% | 86.30% | 6144 | 70/70 / 70/70 | 520+5836 | 8754 | 35256 / 19090 (NO) |
+| `vibnet_cwru_w4` | INT4 | 7578 | 487744 | 99.96% | 99.35% | 85.83% | 6144 | 70/70 / 70/70 | 520+5836 | 5018 | 23948 / 15354 (yes) |
+| `vibnet_cwru_bp` | bit-plane cascade | 7578 | 487744 | 99.93% | 99.24% | 86.27% | 6144 + 8192 store | 350/350 / 350/350 | 1124+5836 | 9114 | 36960 / 27658 (NO) |
+| `vibnet_cwru_s` | INT8 | 3034 | 219296 | 99.82% | 98.77% | 84.17% | 3072 | 70/70 / 70/70 | 520+5836 | 3890 | 20720 / 11138 (yes) |
+| `vibnet_cwru_s_w4` | INT4 | 3034 | 219296 | 99.82% | 98.84% | 83.37% | 3072 | 70/70 / 70/70 | 520+5836 | 2406 | 16192 / 9654 (yes) |
+| `vibnet_cwru_s_bp` | bit-plane cascade | 3034 | 219296 | 99.78% | 98.80% | 83.15% | 4096 + 8192 store | 350/350 / 350/350 | 1132+5836 | 4122 | 22036 / 20602 (yes) |
 
-```
-  324    40    99    17
-   47   392    61    28
-  100    64   336    24
-   24    19    19   406
-```
+Cascade models (`_bp`) use threshold 8 (int8 logit steps) and are reported with the energy level high (EXIT or ESCALATE); details:
 
-## Early-exit variant (exit after block 1, INT4 exit head, CONTRACTS.md margin rule)
+| model | split | acc cheap pass only | acc INT8 (always escalate) | escalation rate | cascade acc |
+|---|---|---|---|---|---|
+| `vibnet_cwru_bp` | clean | 99.96% | 99.78% | 0.1% | 99.93% |
+| `vibnet_cwru_bp` | noisy | 99.20% | 99.13% | 1.7% | 99.24% |
+| `vibnet_cwru_bp` | hard | 86.23% | 85.36% | 18.0% | 86.27% |
+| `vibnet_cwru_s_bp` | clean | 99.71% | 99.86% | 0.3% | 99.78% |
+| `vibnet_cwru_s_bp` | noisy | 98.73% | 98.77% | 2.0% | 98.80% |
+| `vibnet_cwru_s_bp` | hard | 82.54% | 82.97% | 22.5% | 83.15% |
 
-Exit head float acc 57.55%, int8 (INT4 weights) 57.05%; main head in same net 72.90%. MACs to reach exit check: 61504 of 487616 (12.6%). Exit logit scale 0.0948 (threshold units).
+**Memory fit.** In the own-core SoC the IMEM (32 KiB) is fetch-only, so `.rodata` (weights) is copied into DMEM at
+boot by generated `li`/`sw` code (`sdk/tools/nrv_image.py dinit`): every 4 bytes of weights cost 4-12 bytes of IMEM.
+"own-SoC IMEM" = model+nrv_nn .text + that init code + ~3 KB runtime; "DMEM" = .rodata/.data/.bss + 4 KB stack.
+The base INT8 / bit-plane models (~7.4 k weights) therefore do **not** fit the own-core SoC (they fit the LiteX target,
+where weights stay in ROM/flash); the INT4 models and the small models do. Bit-plane models store 8 bits/weight
+(two 4-bit planes), the same as INT8, plus an int32 partial-sum store for the reuse layer.
 
-| threshold (int8) | ~float logit margin | exited | overall acc | acc of exited | avg MACs | MAC saving |
-|---|---|---|---|---|---|---|
-| 0 | 0.00 | 100.0% | 57.05% | 57.05% | 61504 | 87.4% |
-| 4 | 0.38 | 73.3% | 63.30% | 63.17% | 175276 | 64.1% |
-| 8 | 0.76 | 50.0% | 67.95% | 71.03% | 274347 | 43.7% |
-| 12 | 1.14 | 30.7% | 69.95% | 77.36% | 356800 | 26.8% |
-| 16 | 1.52 | 18.4% | 71.10% | 81.74% | 409424 | 16.0% |
-| 24 | 2.27 | 8.9% | 72.45% | 91.57% | 449692 | 7.8% |
-| 32 | 3.03 | 5.2% | 72.80% | 95.24% | 465245 | 4.6% |
-| 48 | 4.55 | 2.6% | 72.90% | 100.00% | 476537 | 2.3% |
-| 64 | 6.07 | 1.1% | 72.90% | 100.00% | 482929 | 1.0% |
-| 96 | 9.10 | 0.1% | 72.90% | 100.00% | 487403 | 0.0% |
-| 128 | 12.13 | 0.0% | 72.90% | - | 487616 | 0.0% |
-| 256 | 24.26 | 0.0% | 72.90% | - | 487616 | 0.0% |
+Bit-exact column: 70 inputs (60 noisy test windows + 10 random int8) per backend; for cascade models x 5 policies
+(forced ESCALATE, forced EXIT, ACCEPT_CHEAP, SKIP, default threshold).
 
-C bit-exact (ref / NPU-emul, incl. exit flag and margin): 120/120 / 120/120.  Arena 6144 B.
-
-Why accuracy is ~73 %: the generator deliberately includes weak faults (ball-fault impacts scaled x0.6, severity down to 0.25) under noise up to sigma 0.45, so many ball/normal windows are probably hard to separate for any model (not verified with a larger model) (see the confusion matrix: normal<->ball dominates). Published 1D-CNNs reach ~99 % on real CWRU, so this number does not show the model's ceiling; it is a harder, controllable benchmark for studying early exit.
-
-Caveat: synthetic data has a controllable difficulty mix; the exit fraction on real CWRU/field data will differ. Re-run with `--data cwru` before quoting numbers in a paper.
+The flagship accuracy/energy comparison is in `models/flagship_study/RESULTS.md`. The previous synthetic-data results
+are kept in `RESULTS_synthetic.md` (`train.py`, 4 classes, used by `sdk/examples/vibration_ee`).

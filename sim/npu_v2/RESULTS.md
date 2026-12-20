@@ -1,6 +1,11 @@
 # NPU v2 (adaptive VMM): verification, area and energy results
 
 Design: `rtl/npu_v2/` (see its `README.md`).
+
+> **v2.1 (bit-plane partial-sum-reuse escalation, pipeline, reset-less datapath, gated
+> counters) is documented in [`RESULTS_v2_1.md`](RESULTS_v2_1.md).** This file is the v2.0
+> record; its test counts and run_all.sh configurations refer to v2.0 (the v2.1
+> `run_all.sh` runs a superset).
 Tools: Icarus Verilog 12.0, Verilator 5.020, Yosys 0.33, Python 3 + NumPy.
 All numbers below were produced by the scripts in this directory and can be
 regenerated (see §5).

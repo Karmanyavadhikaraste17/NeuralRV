@@ -51,6 +51,7 @@ module l1_icache #(
     output wire [31:0] cpu_rdata,  // 32-bit instruction payload returned to fetch stage
     output wire        cpu_hit,    // High when requested address hits in Way 0 or Way 1
     output wire        cpu_miss,   // High when requested address misses, triggering refill
+    output wire        idle,       // No refill in progress (used by the core's WFI clock gate, Dec 2026)
 
     // =========================================================================
     // AXI4 Master Read-Only Refill Interface
@@ -132,6 +133,7 @@ module l1_icache #(
 
     assign cpu_hit   = cpu_req && (way0_hit || way1_hit);
     assign cpu_miss  = cpu_req && !(way0_hit || way1_hit);
+    assign idle      = (state == IDLE);
     assign cpu_rdata = way0_hit ? data_q0 : way1_hit ? data_q1 : 32'h0;
 
     // Determine target way for eviction based on LRU state

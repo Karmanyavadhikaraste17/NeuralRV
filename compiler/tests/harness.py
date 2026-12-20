@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
     static int8_t in[%(U)s_INPUT_SIZE], out[%(U)s_OUTPUT_SIZE];
     for (int s = 0; s < n; s++) {
         if (fread(in, 1, sizeof in, stdin) != sizeof in) return 2;
-        nrv_exit_info_t info = {0, 0, 0};
+        nrv_exit_info_t info = {0, 0, 0, 0};
         int t = %(name)s_run(in, out, &info);
         fwrite(out, 1, sizeof out, stdout);
         int32_t meta[3] = {t, info.exited, info.margin};
@@ -50,7 +50,7 @@ def build_host(gen_dir, name, npu=False, extra=()):
              "-I", gen_dir, "-I", NN]
     if npu:
         flags += ["-DNRV_USE_NPU", "-I", os.path.join(HERE, "host_npu")]
-        srcs.append(os.path.join(HERE, "host_npu", "npu_emul.c"))
+        srcs += [os.path.join(NN, "backend_npu_legacy.c"), os.path.join(HERE, "host_npu", "npu_emul.c")]
     cmd = ["gcc"] + flags + list(extra) + srcs + ["-o", exe]
     subprocess.run(cmd, check=True)
     return exe

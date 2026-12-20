@@ -276,6 +276,94 @@ typedef struct {
 /** @} */
 
 /* ========================================================================== */
+/** @name PMU - Power-management unit (Dec 2026): per-block clock enables (NPU, DMA, SEG7, CPU1 halt), CPU0 sleep/active cycle counters for duty-cycle accounting, firmware-fed ENERGY_LEVEL/POLICY. FPGA build: block gates only affect accounting (CPU1 halt is a real pipeline clock enable); `NRV_ASIC: ICG cells. A bus access to a gated block auto-wakes it for 16 cycles. (RTL: axi4_pmu_slave.v, nrv_clk_gate.v, cpu_core_pipeline.v (WFI), soc_top_pipeline.v) */
+/** @{ */
+#define NRV_PMU_BASE 0x80005000UL
+#define NRV_PMU_ID_OFFSET 0x000u  /**< RO: Identification 'PMU1' */
+#define NRV_PMU_ID (*(volatile uint32_t *)(NRV_PMU_BASE + 0x000u))
+#define NRV_PMU_CLK_EN_OFFSET 0x004u  /**< RW: Clock enables (1 = running) */
+#define NRV_PMU_CLK_EN (*(volatile uint32_t *)(NRV_PMU_BASE + 0x004u))
+#define NRV_PMU_CLK_EN_NPU_Pos 0u
+#define NRV_PMU_CLK_EN_NPU_Msk 0x00000001u  /**< NPU (slot 4) clock */
+#define NRV_PMU_CLK_EN_DMA_Pos 1u
+#define NRV_PMU_CLK_EN_DMA_Msk 0x00000002u  /**< DMA clock */
+#define NRV_PMU_CLK_EN_SEG7_Pos 2u
+#define NRV_PMU_CLK_EN_SEG7_Msk 0x00000004u  /**< 7-segment clock */
+#define NRV_PMU_CLK_EN_CPU1_Pos 3u
+#define NRV_PMU_CLK_EN_CPU1_Msk 0x00000008u  /**< 0 = halt hart 1 (pipeline stall + core clock gate) */
+#define NRV_PMU_STATUS_OFFSET 0x008u  /**< RO: Live status */
+#define NRV_PMU_STATUS (*(volatile uint32_t *)(NRV_PMU_BASE + 0x008u))
+#define NRV_PMU_STATUS_CPU0_SLEEP_Pos 0u
+#define NRV_PMU_STATUS_CPU0_SLEEP_Msk 0x00000001u  /**< hart 0 in WFI */
+#define NRV_PMU_STATUS_CPU1_SLEEP_Pos 1u
+#define NRV_PMU_STATUS_CPU1_SLEEP_Msk 0x00000002u  /**< hart 1 in WFI or halted */
+#define NRV_PMU_STATUS_CPU0_GATED_Pos 2u
+#define NRV_PMU_STATUS_CPU0_GATED_Msk 0x00000004u  /**< hart 0 core clock enable low */
+#define NRV_PMU_STATUS_CPU1_GATED_Pos 3u
+#define NRV_PMU_STATUS_CPU1_GATED_Msk 0x00000008u  /**< hart 1 core clock enable low */
+#define NRV_PMU_STATUS_CLK_ON_Pos 8u
+#define NRV_PMU_STATUS_CLK_ON_Msk 0x00000F00u  /**< effective clock enables NPU/DMA/SEG7/CPU1 (after auto-wake) */
+#define NRV_PMU_CTRL_OFFSET 0x00Cu  /**< RW: Counter control */
+#define NRV_PMU_CTRL (*(volatile uint32_t *)(NRV_PMU_BASE + 0x00Cu))
+#define NRV_PMU_CTRL_CNT_EN_Pos 0u
+#define NRV_PMU_CTRL_CNT_EN_Msk 0x00000001u  /**< counters run */
+#define NRV_PMU_CTRL_CLR_Pos 1u
+#define NRV_PMU_CTRL_CLR_Msk 0x00000002u  /**< write 1: clear all counters (reads 0) */
+#define NRV_PMU_SLEEP_LO_OFFSET 0x010u  /**< RO: CPU0 cycles in WFI sleep [31:0]; reading it latches SLEEP_HI */
+#define NRV_PMU_SLEEP_LO (*(volatile uint32_t *)(NRV_PMU_BASE + 0x010u))
+#define NRV_PMU_SLEEP_HI_OFFSET 0x014u  /**< RO: CPU0 sleep cycles [63:32] (latched) */
+#define NRV_PMU_SLEEP_HI (*(volatile uint32_t *)(NRV_PMU_BASE + 0x014u))
+#define NRV_PMU_ACTIVE_LO_OFFSET 0x018u  /**< RO: CPU0 cycles not sleeping [31:0]; reading it latches ACTIVE_HI */
+#define NRV_PMU_ACTIVE_LO (*(volatile uint32_t *)(NRV_PMU_BASE + 0x018u))
+#define NRV_PMU_ACTIVE_HI_OFFSET 0x01Cu  /**< RO: CPU0 active cycles [63:32] (latched) */
+#define NRV_PMU_ACTIVE_HI (*(volatile uint32_t *)(NRV_PMU_BASE + 0x01Cu))
+#define NRV_PMU_WAKEUPS_OFFSET 0x020u  /**< RO: CPU0 sleep->run transitions */
+#define NRV_PMU_WAKEUPS (*(volatile uint32_t *)(NRV_PMU_BASE + 0x020u))
+#define NRV_PMU_GATED_CYC_OFFSET 0x024u  /**< RO: CPU0 cycles with its core clock enable low (drained part of the sleep) */
+#define NRV_PMU_GATED_CYC (*(volatile uint32_t *)(NRV_PMU_BASE + 0x024u))
+#define NRV_PMU_ENERGY_LEVEL_OFFSET 0x028u  /**< RW: Energy state written by firmware (convention 0..100 %); read by the cascade policy */
+#define NRV_PMU_ENERGY_LEVEL (*(volatile uint32_t *)(NRV_PMU_BASE + 0x028u))
+#define NRV_PMU_POLICY_OFFSET 0x02Cu  /**< RW: Cascade thresholds (CONTRACTS.md 5) */
+#define NRV_PMU_POLICY (*(volatile uint32_t *)(NRV_PMU_BASE + 0x02Cu))
+#define NRV_PMU_POLICY_MIN_LEVEL_Pos 0u
+#define NRV_PMU_POLICY_MIN_LEVEL_Msk 0x000000FFu  /**< escalate only if ENERGY_LEVEL >= MIN_LEVEL */
+#define NRV_PMU_POLICY_SKIP_LEVEL_Pos 8u
+#define NRV_PMU_POLICY_SKIP_LEVEL_Msk 0x0000FF00u  /**< skip inference if ENERGY_LEVEL < SKIP_LEVEL */
+#define NRV_PMU_NPU_ON_CYC_OFFSET 0x030u  /**< RO: cycles with the NPU clock enabled */
+#define NRV_PMU_NPU_ON_CYC (*(volatile uint32_t *)(NRV_PMU_BASE + 0x030u))
+#define NRV_PMU_DMA_ON_CYC_OFFSET 0x034u  /**< RO: cycles with the DMA clock enabled */
+#define NRV_PMU_DMA_ON_CYC (*(volatile uint32_t *)(NRV_PMU_BASE + 0x034u))
+#define NRV_PMU_SEG7_ON_CYC_OFFSET 0x038u  /**< RO: cycles with the 7-segment clock enabled */
+#define NRV_PMU_SEG7_ON_CYC (*(volatile uint32_t *)(NRV_PMU_BASE + 0x038u))
+#define NRV_PMU_CPU1_ON_CYC_OFFSET 0x03Cu  /**< RO: cycles with CPU1's core clock enabled */
+#define NRV_PMU_CPU1_ON_CYC (*(volatile uint32_t *)(NRV_PMU_BASE + 0x03Cu))
+#define NRV_PMU_MARK_OFFSET 0x040u  /**< RW: Firmware phase marker (no hardware effect) */
+#define NRV_PMU_MARK (*(volatile uint32_t *)(NRV_PMU_BASE + 0x040u))
+
+/** Register block overlay for PMU. */
+typedef struct {
+    __I  uint32_t ID;  /**< 0x000 Identification 'PMU1' */
+    __IO uint32_t CLK_EN;  /**< 0x004 Clock enables (1 = running) */
+    __I  uint32_t STATUS;  /**< 0x008 Live status */
+    __IO uint32_t CTRL;  /**< 0x00C Counter control */
+    __I  uint32_t SLEEP_LO;  /**< 0x010 CPU0 cycles in WFI sleep [31:0]; reading it latches SLEEP_HI */
+    __I  uint32_t SLEEP_HI;  /**< 0x014 CPU0 sleep cycles [63:32] (latched) */
+    __I  uint32_t ACTIVE_LO;  /**< 0x018 CPU0 cycles not sleeping [31:0]; reading it latches ACTIVE_HI */
+    __I  uint32_t ACTIVE_HI;  /**< 0x01C CPU0 active cycles [63:32] (latched) */
+    __I  uint32_t WAKEUPS;  /**< 0x020 CPU0 sleep->run transitions */
+    __I  uint32_t GATED_CYC;  /**< 0x024 CPU0 cycles with its core clock enable low (drained part of the sleep) */
+    __IO uint32_t ENERGY_LEVEL;  /**< 0x028 Energy state written by firmware (convention 0..100 %); read by the cascade policy */
+    __IO uint32_t POLICY;  /**< 0x02C Cascade thresholds (CONTRACTS.md 5) */
+    __I  uint32_t NPU_ON_CYC;  /**< 0x030 cycles with the NPU clock enabled */
+    __I  uint32_t DMA_ON_CYC;  /**< 0x034 cycles with the DMA clock enabled */
+    __I  uint32_t SEG7_ON_CYC;  /**< 0x038 cycles with the 7-segment clock enabled */
+    __I  uint32_t CPU1_ON_CYC;  /**< 0x03C cycles with CPU1's core clock enabled */
+    __IO uint32_t MARK;  /**< 0x040 Firmware phase marker (no hardware effect) */
+} NRV_PMU_TypeDef;
+#define NRV_PMU_REGS ((NRV_PMU_TypeDef *)NRV_PMU_BASE)
+/** @} */
+
+/* ========================================================================== */
 /** @name DMA - AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows). Also startable with the custom-0 npu.start instruction. DONE & IRQ_EN drives the cores' npu_irq input (used by npu.wait), not the CSR file. (RTL: axi4_dma.v (register port connected Dec 2026)) */
 /** @{ */
 #define NRV_DMA_BASE 0x80006000UL
@@ -400,6 +488,7 @@ typedef struct {
 /* nrv.dma: .insn s 0x0B, 0, rs2=dst, cfg(rs1=src) -- Start the DMA: src=rs1, dst=rs2, cfg=S-type imm12 sign-extended: length=cfg[15:0] (keep <=255), burst=cfg[7:0], [8]=dst FIXED, [9]=src FIXED; IRQ forced on. Same engine as the DMA registers. */
 /* nrv.wait: .insn s 0x0B, 1, x0, 0(x0) -- Stall in ID until the core's npu_irq input (= DMA DONE & IRQ_EN) is high. */
 /* nrv.swap: .insn s 0x0B, 2, x0, 0(x0) -- Ping-pong swap pulse (core output npu_swap_pulse; not connected at SoC level). */
+/* wfi: 0x10500073 (standard) -- Wait for interrupt (Dec 2026): stops fetch and clock-gates the drained core until |(mip & mie) != 0 (also with mstatus.MIE = 0). If the interrupt is taken, mepc = WFI + 4. PMU.SLEEP_* count the sleeping cycles. */
 #define NRV_DMA_CFG_LEN_Msk      0x0FFu  /**< burst length in words (1..255) */
 #define NRV_DMA_CFG_DST_FIXED    0x100u  /**< destination address does not increment */
 #define NRV_DMA_CFG_SRC_FIXED    0x200u  /**< source address does not increment */

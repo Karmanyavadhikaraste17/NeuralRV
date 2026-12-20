@@ -127,16 +127,19 @@ def gen_conf(out, count, rng):
 # ---------------------------------------------------------------- core
 OP_NOP, OP_CFG, OP_W, OP_X, OP_CLR, OP_CCLR, OP_CHKY, OP_CHKC, OP_END = range(9)
 PAYW = 512   # supports N <= 8
+# header: op[3:0] row[7:4] mode[8] zs[9] xzp[17:10] be[25:18] bp_hi[26] cnt_off[27]
 
 
-def gen_core(out, count, rng, N, baseline=False, wrap_test=True):
-    M = G.CoreModel(N, adaptive=not baseline)
+def gen_core(out, count, rng, N, baseline=False, wrap_test=True, pipe=1, bp_eps=None):
+    M = G.CoreModel(N, adaptive=not baseline, pipe=pipe)
     lines = []
     nchk = [0]
+    stats = dict(bp_cases=0, bp_eq_checks=0, w8_eq_checks=0)
 
-    def emit(op, row=0, mode=0, zs=0, xzp=0, payload=0, be=0xFF):
-        hdr = (op & 0xF) | ((row & 0xF) << 4) | ((mode & 1) << 8) | ((zs & 1) << 9) | ((xzp & 0xFF) << 10) | \
-              ((be & 0xFF) << 18)
+    def emit(op, row=0, payload=0, be=0xFF):
+        hdr = (op & 0xF) | ((row & 0xF) << 4) | ((M.mode & 1) << 8) | ((M.zs & 1) << 9) | \
+              ((M.xzp & 0xFF) << 10) | ((be & 0xFF) << 18) | ((M.bp_hi & 1) << 26) | \
+              ((0 if M.cnt_en else 1) << 27)
         lines.append(h(hdr, 32) + h(payload, PAYW))
 
     def pack_bytes(bs):
@@ -145,47 +148,56 @@ def gen_core(out, count, rng, N, baseline=False, wrap_test=True):
             v |= (b & 0xFF) << (8 * j)
         return v
 
-    def do_cfg(mode, zs, ren, xzp):
-        M.mode, M.zs, M.row_en, M.xzp = mode, zs, ren, xzp & 0xFF
-        emit(OP_CFG, 0, mode, zs, xzp, ren)
+    def do_cfg(mode, zs, ren, xzp, bp_hi=0, cnt_en=None):
+        M.mode, M.zs, M.row_en, M.xzp, M.bp_hi = mode, zs, ren, xzp & 0xFF, bp_hi
+        if cnt_en is not None:
+            M.cnt_en = cnt_en
+        emit(OP_CFG, 0, ren)
         M.cycle()
 
-    def do_w(r, bs):
-        be = (1 << N) - 1 if rng.random() < 0.8 else rng.randint(0, (1 << N) - 1)
-        emit(OP_W, r, M.mode, M.zs, M.xzp, pack_bytes(bs), be)
+    def do_w(r, bs, full=False):
+        be = (1 << N) - 1 if (full or rng.random() < 0.8) else rng.randint(0, (1 << N) - 1)
+        emit(OP_W, r, pack_bytes(bs), be)
         M.cycle(w_we=1, w_row=r, w_data=bs, w_be=be)
 
     def do_x(bs):
-        emit(OP_X, 0, M.mode, M.zs, M.xzp, pack_bytes(bs))
+        emit(OP_X, 0, pack_bytes(bs))
         M.cycle(x_valid=1, x_data=bs)
 
     def do_nop():
-        emit(OP_NOP, 0, M.mode, M.zs, M.xzp, 0)
+        emit(OP_NOP)
         M.cycle()
 
     def do_clr():
-        emit(OP_CLR, 0, M.mode, M.zs, M.xzp, 0)
+        emit(OP_CLR)
         M.cycle(acc_clear=1)
 
     def do_cclr():
-        emit(OP_CCLR, 0, M.mode, M.zs, M.xzp, 0)
+        emit(OP_CCLR)
         M.cycle(cnt_clear=1)
 
-    def do_chky():
+    def do_chky(expect=None):
         y = M.y()
+        if expect is not None:       # independent reference must agree with the model
+            for c, e in expect.items():
+                assert (y[c] & M32) == (e & M32), ('model/ref mismatch', c, y[c], e)
         v = 0
         for c, val in enumerate(y):
             v |= (val & M32) << (32 * c)
-        emit(OP_CHKY, 0, M.mode, M.zs, M.xzp, v)
+        emit(OP_CHKY, 0, v)
         M.cycle()
         nchk[0] += 1
 
     def do_chkc():
         c = M.cnt
         v = c['cycles'] | (c['macs'] << 32) | (c['gzero'] << 64) | (c['grow'] << 96) | (c['modesw'] << 128)
-        emit(OP_CHKC, 0, M.mode, M.zs, M.xzp, v)
+        emit(OP_CHKC, 0, v)
         M.cycle()
         nchk[0] += 1
+
+    def drain():
+        for _ in range(2 + pipe):
+            do_nop()
 
     def rand_w(sp, mode):
         if mode:
@@ -202,8 +214,74 @@ def gen_core(out, count, rng, N, baseline=False, wrap_test=True):
         return [(xzp if rng.random() < sp else rng.choice([rng.randint(-128, 127), -128, 127])) & 0xFF
                 for _ in range(N)]
 
+    def rand_bp_w(sp):
+        r = rng.random()
+        if r < sp:
+            return 0
+        if r < sp + 0.15:
+            return rng.choice([-119, 119, -8, 7, 8, -9, 23, -24, 104, -104])   # plane edges
+        return rng.randint(-119, 119)
+
+    def bp_case(ep):
+        """Bit-plane hi pass + lo pass (no clear) must equal the INT8 layer exactly;
+        then the SAME layer is run in W8A8 mode on the RTL (N channels at a time)."""
+        zs = rng.randint(0, 1)
+        xzp = rng.choice([0, -128, 127, rng.randint(-128, 127)])
+        sp = rng.choice([0.0, 0.0, 0.3, 0.6, 0.9])
+        full = (1 << N) - 1
+        ren = full if rng.random() < 0.8 else rng.randint(1, full)
+        KT = rng.randint(1, 6)
+        K = KT * N
+        W = [[rand_bp_w(sp) for _ in range(K)] for _ in range(2 * N)]
+        X = [rand_x(sp, xzp) for _ in range(KT)]
+        xflat = [G.s8(b) for ch in X for b in ch]
+        Hp, Lp = G.bp_planes(W)
+        ah, al, afull = G.ref_bp_layer(W, xflat, G.s8(xzp & 0xFF))
+        on = [c for c in range(2 * N) if (ren >> (c // 2)) & 1]
+        # cheap (hi-plane) pass
+        do_cfg(1, zs, ren, xzp, bp_hi=1)
+        do_clr()
+        for kt in range(KT):
+            for r in range(N):
+                if (ren >> r) & 1:
+                    do_w(r, [Hp[r][kt * N + j] for j in range(N)], full=True)
+            do_x(X[kt])
+        drain()
+        do_chky({c: G.wrap32(16 * ah[c]) for c in on})
+        # escalation (lo-plane) pass, accumulators NOT cleared
+        do_cfg(1, zs, ren, xzp, bp_hi=0)
+        for kt in range(KT):
+            for r in range(N):
+                if (ren >> r) & 1:
+                    do_w(r, [Lp[r][kt * N + j] for j in range(N)], full=True)
+            do_x(X[kt])
+        drain()
+        do_chky({c: afull[c] for c in on})
+        ref8 = G.ref_vmm(W, xflat, G.s8(xzp & 0xFF))
+        assert all(afull[c] == ref8[c] for c in range(2 * N))
+        stats['bp_cases'] += 1
+        stats['bp_eq_checks'] += len(on)
+        # the same layer through the plain W8A8 datapath
+        if rng.random() < 0.5:
+            for half in range(2):
+                do_cfg(0, zs, full, xzp)
+                do_clr()
+                for kt in range(KT):
+                    for r in range(N):
+                        do_w(r, [W[half * N + r][kt * N + j] & 0xFF for j in range(N)], full=True)
+                    do_x(X[kt])
+                drain()
+                do_chky({r: ref8[half * N + r] for r in range(N)})
+                stats['w8_eq_checks'] += N
+
+    # warm-up: write every weight lane once (DP_RESET=0 -> weights have no reset)
+    for rr in range(N):
+        do_w(rr, [0] * N, full=True)
     do_cclr()
     for ep in range(count):
+        if not baseline and bp_eps and rng.random() < bp_eps:
+            bp_case(ep)
+            continue
         mode = rng.randint(0, 1)
         zs = rng.randint(0, 1)
         r = rng.random()
@@ -215,7 +293,9 @@ def gen_core(out, count, rng, N, baseline=False, wrap_test=True):
             ren = rng.randint(0, (1 << N) - 1)
         xzp = rng.choice([0, -128, 127, rng.randint(-128, 127)])
         sp = rng.choice([0.0, 0.25, 0.5, 0.8, 0.9])
-        do_cfg(mode, zs, ren, xzp)
+        bp_hi = int(rng.random() < 0.3)            # x16 scaling (ignored unless W4 mode)
+        cnt_en = int(rng.random() < 0.85)
+        do_cfg(mode, zs, ren, xzp, bp_hi=bp_hi, cnt_en=cnt_en)
         do_clr()
         KT = rng.randint(1, 8)
         for kt in range(KT):
@@ -224,7 +304,7 @@ def gen_core(out, count, rng, N, baseline=False, wrap_test=True):
                 rng.shuffle(rows)
             for rr in rows:
                 if rng.random() < 0.85 or ep == 0:
-                    do_w(rr, rand_w(sp, mode))
+                    do_w(rr, rand_w(sp, mode), full=(ep == 0))
             if rng.random() < 0.2:
                 do_nop()
             do_x(rand_x(sp, xzp))
@@ -236,44 +316,53 @@ def gen_core(out, count, rng, N, baseline=False, wrap_test=True):
             if rng.random() < 0.05:
                 do_chky()      # check mid-flight
         do_nop()
+        if pipe:
+            do_nop()
         do_chky()
         if rng.random() < 0.3:
             do_chkc()
         if rng.random() < 0.05:
             do_cclr()
+    do_cfg(M.mode, M.zs, M.row_en, G.s8(M.xzp), bp_hi=0, cnt_en=1)
     do_chkc()
     if wrap_test:
         # accumulator wrap-around: max-magnitude products for ~17k cycles
         do_cfg(0, 0, (1 << N) - 1, -128)
         do_clr()
         for rr in range(N):
-            do_w(rr, [0x80 if (rr % 2) else 0x7F] * N)
+            do_w(rr, [0x80 if (rr % 2) else 0x7F] * N, full=True)
         for _ in range(17000 * 4 // N + 1):
             do_x([0x7F] * N)
-        do_nop()
+        drain()
         do_chky()
         do_chkc()
     emit(OP_END)
     with open(os.path.join(out, 'core_vec.hex'), 'w') as f:
         f.write('\n'.join(lines) + '\n')
-    return nchk[0], len(lines)
+    return nchk[0], len(lines), stats
 
 
 def gen_core_workload(out, N, rng, mode=0, zs=0, ren=None, sp_x=0.0, sp_w=0.0, tiles=256,
-                      baseline=False, xzp=-128, chk_cnt=True):
+                      baseline=False, xzp=-128, chk_cnt=True, pipe=1, bp_hi=0, wgen=None):
     """Sequencer-like stream (load enabled rows, push x, repeat) for the
-    switching-activity (VCD) study. Same command format as gen_core."""
-    M = G.CoreModel(N, adaptive=not baseline)
+    switching-activity (VCD) study. Same command format as gen_core.
+    wgen(rng) -> byte, optional custom weight-byte generator."""
+    M = G.CoreModel(N, adaptive=not baseline, pipe=pipe)
+    M.bp_hi = bp_hi
     ren = (1 << N) - 1 if ren is None else ren
     lines = []
 
     def emit(op, row=0, payload=0, be=0xFF):
         hdr = (op & 0xF) | ((row & 0xF) << 4) | ((mode & 1) << 8) | ((zs & 1) << 9) | ((xzp & 0xFF) << 10) | \
-              ((be & 0xFF) << 18)
+              ((be & 0xFF) << 18) | ((bp_hi & 1) << 26)
         lines.append(h(hdr, 32) + h(payload, PAYW))
 
     M.mode, M.zs, M.row_en, M.xzp = mode, zs, ren, xzp & 0xFF
     emit(OP_CFG, payload=ren); M.cycle()
+    # warm-up: define every weight lane (non-reset weight registers)
+    for r in range(N):
+        emit(OP_W, r, 0, (1 << N) - 1)
+        M.cycle(w_we=1, w_row=r, w_data=[0] * N, w_be=(1 << N) - 1)
     emit(OP_CCLR); M.cycle(cnt_clear=1)
     for t in range(tiles):
         xs = [(xzp if rng.random() < sp_x else rng.randint(-128, 127)) & 0xFF for _ in range(N)]
@@ -281,7 +370,9 @@ def gen_core_workload(out, N, rng, mode=0, zs=0, ren=None, sp_x=0.0, sp_w=0.0, t
         for r in range(N):
             if not (ren >> r) & 1:
                 continue
-            if mode:
+            if wgen is not None:
+                bs = [wgen(rng) & 0xFF for _ in range(N)]
+            elif mode:
                 bs = [G.pack_w4(0 if rng.random() < sp_w else rng.randint(-7, 7),
                                 0 if rng.random() < sp_w else rng.randint(-7, 7)) for _ in range(N)]
             else:
@@ -289,8 +380,8 @@ def gen_core_workload(out, N, rng, mode=0, zs=0, ren=None, sp_x=0.0, sp_w=0.0, t
             emit(OP_W, r, sum(b << (8 * j) for j, b in enumerate(bs)), be)
             M.cycle(w_we=1, w_row=r, w_data=bs, w_be=be)
         emit(OP_X, payload=sum(b << (8 * j) for j, b in enumerate(xs))); M.cycle(x_valid=1, x_data=xs)
-    emit(OP_NOP); M.cycle()
-    emit(OP_NOP); M.cycle()
+    for _ in range(2 + pipe):
+        emit(OP_NOP); M.cycle()
     y = M.y(); v = 0
     for c, val in enumerate(y):
         v |= (val & M32) << (32 * c)
@@ -314,6 +405,8 @@ def main():
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--count', type=int, default=1000)
     ap.add_argument('--baseline', action='store_true')
+    ap.add_argument('--pipe', type=int, default=1)
+    ap.add_argument('--bp', type=float, default=0.0, help='fraction of bit-plane episodes (core)')
     a = ap.parse_args()
     rng = random.Random(a.seed)
     os.makedirs(a.out, exist_ok=True)
@@ -322,8 +415,8 @@ def main():
     elif a.kind == 'conf':
         print('confidence decisions:', gen_conf(a.out, a.count, rng))
     elif a.kind == 'core':
-        nchk, nl = gen_core(a.out, a.count, rng, a.n, a.baseline)
-        print('core checks:', nchk, 'commands:', nl)
+        nchk, nl, st = gen_core(a.out, a.count, rng, a.n, a.baseline, pipe=a.pipe, bp_eps=a.bp)
+        print('core checks:', nchk, 'commands:', nl, 'bp:', st)
     else:
         raise SystemExit('unknown kind')
 

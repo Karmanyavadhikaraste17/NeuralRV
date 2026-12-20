@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 # NeuralRV NPU v2 - full regression: lint + vectors + Icarus + Verilator
-# usage: sim/npu_v2/run_all.sh [--quick] [--no-verilator]
+# usage: sim/npu_v2/run_all.sh [--quick] [--no-verilator]   (v2.1: incl. bit-plane tests)
 # Exit code 0 only if every test passes.
 # =============================================================================
 set -u
@@ -25,9 +25,9 @@ FAILS=0
 
 # scale of the random regression
 if [ $QUICK -eq 1 ]; then
-    C_CORE=150; C_RQ=5000; C_CONF=1000; C_AXIL=20; C_CFU=2000
+    C_CORE=150; C_RQ=5000; C_CONF=1000; C_AXIL=30; C_CFU=2000; C_BP=1000
 else
-    C_CORE=1500; C_RQ=50000; C_CONF=5000; C_AXIL=120; C_CFU=20000
+    C_CORE=1500; C_RQ=50000; C_CONF=5000; C_AXIL=150; C_CFU=20000; C_BP=10000
 fi
 
 CORE_SRC="$RTL/nrv_vmm_core.v $RTL/nrv_vmm_row.v $RTL/nrv_icg.v"
@@ -86,28 +86,48 @@ d=$(newdir conf); $PY "$HERE/gen_vectors.py" conf "$d" --count $C_CONF --seed 12
 run_icarus conf "$d" tb_conf "" "$TB/tb_conf.v" "$RTL/nrv_confidence.v"
 run_verilator conf "$d" tb_conf "" "$TB/tb_conf.v" "$RTL/nrv_confidence.v"
 
+echo "=== bit-plane equivalence proof (golden model) ==="
+d=$(newdir bp_proof)
+$PY "$HERE/bp_proof.py" --cases $C_BP --seed 3 > "$d/run.log" 2>&1
+record "python:bp_proof" "$d/run.log"
+
 echo "=== core ==="
+# adaptive: PIPE_RECOMB=1 / DP_RESET=0 (v2.1 default) with 30 % bit-plane episodes,
+# NRV_ASIC with PIPE_RECOMB=0 / DP_RESET=1 (v2.0 timing + reset style), baseline both ways
 for N in 4 8; do
-    d=$(newdir core_n$N); $PY "$HERE/gen_vectors.py" core "$d" --n $N --count $C_CORE --seed $((20 + N))
-    run_icarus "core N=$N" "$d" tb_core "-Ptb_core.N=$N" "$TB/tb_core.v" $CORE_SRC
-    run_verilator "core N=$N" "$d" tb_core "-GN=$N" "$TB/tb_core.v" $CORE_SRC
-    d=$(newdir core_asic_n$N); $PY "$HERE/gen_vectors.py" core "$d" --n $N --count $((C_CORE / 3)) --seed $((30 + N))
-    run_icarus "core N=$N NRV_ASIC(ICG)" "$d" tb_core "-Ptb_core.N=$N -DNRV_ASIC" "$TB/tb_core.v" $CORE_SRC
-    run_verilator "core N=$N NRV_ASIC(ICG)" "$d" tb_core "-GN=$N -DNRV_ASIC" "$TB/tb_core.v" $CORE_SRC
+    d=$(newdir core_n$N); $PY "$HERE/gen_vectors.py" core "$d" --n $N --count $C_CORE --seed $((20 + N)) --bp 0.3
+    run_icarus "core N=$N (BP, pipe)" "$d" tb_core "-Ptb_core.N=$N" "$TB/tb_core.v" $CORE_SRC
+    run_verilator "core N=$N (BP, pipe)" "$d" tb_core "-GN=$N" "$TB/tb_core.v" $CORE_SRC
+    d=$(newdir core_asic_n$N); $PY "$HERE/gen_vectors.py" core "$d" --n $N --count $((C_CORE / 3)) --seed $((30 + N)) --bp 0.3 --pipe 0
+    run_icarus "core N=$N NRV_ASIC nopipe rst" "$d" tb_core "-Ptb_core.N=$N -Ptb_core.PIPE_RECOMB=0 -Ptb_core.DP_RESET=1 -DNRV_ASIC" "$TB/tb_core.v" $CORE_SRC
+    run_verilator "core N=$N NRV_ASIC nopipe rst" "$d" tb_core "-GN=$N -GPIPE_RECOMB=0 -GDP_RESET=1 -DNRV_ASIC" "$TB/tb_core.v" $CORE_SRC
+    d=$(newdir core_asicp_n$N); $PY "$HERE/gen_vectors.py" core "$d" --n $N --count $((C_CORE / 3)) --seed $((35 + N)) --bp 0.3
+    run_icarus "core N=$N NRV_ASIC pipe" "$d" tb_core "-Ptb_core.N=$N -DNRV_ASIC" "$TB/tb_core.v" $CORE_SRC
+    run_verilator "core N=$N NRV_ASIC pipe" "$d" tb_core "-GN=$N -DNRV_ASIC" "$TB/tb_core.v" $CORE_SRC
     d=$(newdir core_base_n$N); $PY "$HERE/gen_vectors.py" core "$d" --n $N --count $((C_CORE / 3)) --seed $((40 + N)) --baseline
-    run_icarus "core N=$N baseline" "$d" tb_core "-Ptb_core.N=$N -Ptb_core.ADAPTIVE=0" "$TB/tb_core.v" $CORE_SRC
-    run_verilator "core N=$N baseline" "$d" tb_core "-GN=$N -GADAPTIVE=0" "$TB/tb_core.v" $CORE_SRC
+    run_icarus "core N=$N baseline pipe" "$d" tb_core "-Ptb_core.N=$N -Ptb_core.ADAPTIVE=0" "$TB/tb_core.v" $CORE_SRC
+    run_verilator "core N=$N baseline pipe" "$d" tb_core "-GN=$N -GADAPTIVE=0" "$TB/tb_core.v" $CORE_SRC
+    d=$(newdir core_base0_n$N); $PY "$HERE/gen_vectors.py" core "$d" --n $N --count $((C_CORE / 3)) --seed $((45 + N)) --baseline --pipe 0
+    run_icarus "core N=$N baseline v2.0" "$d" tb_core "-Ptb_core.N=$N -Ptb_core.ADAPTIVE=0 -Ptb_core.PIPE_RECOMB=0 -Ptb_core.DP_RESET=1" "$TB/tb_core.v" $CORE_SRC
+    run_verilator "core N=$N baseline v2.0" "$d" tb_core "-GN=$N -GADAPTIVE=0 -GPIPE_RECOMB=0 -GDP_RESET=1" "$TB/tb_core.v" $CORE_SRC
 done
 
-echo "=== axi-lite wrapper ==="
-for N in 4 8; do
-    d=$(newdir axil_n$N); $PY "$HERE/gen_axil.py" "$d" --n $N --jobs $C_AXIL --seed $((50 + N))
-    run_icarus "axil N=$N" "$d" tb_axil "-Ptb_axil.N=$N" "$TB/tb_axil.v" $ALL_SRC
-    run_verilator "axil N=$N" "$d" tb_axil "-GN=$N" "$TB/tb_axil.v" $ALL_SRC
-done
+echo "=== axi-lite wrapper (legacy + bit-plane jobs) ==="
+d=$(newdir axil_n4); $PY "$HERE/gen_axil.py" "$d" --n 4 --jobs $C_AXIL --seed 54 --bp 0.5
+run_icarus "axil N=4 BP" "$d" tb_axil "-Ptb_axil.N=4" "$TB/tb_axil.v" $ALL_SRC
+run_verilator "axil N=4 BP" "$d" tb_axil "-GN=4" "$TB/tb_axil.v" $ALL_SRC
+d=$(newdir axil_n8); $PY "$HERE/gen_axil.py" "$d" --n 8 --maxout 32 --jobs $C_AXIL --seed 58 --bp 0.5
+run_icarus "axil N=8 MAXOUT=32 BP" "$d" tb_axil "-Ptb_axil.N=8 -Ptb_axil.MAXOUT=32" "$TB/tb_axil.v" $ALL_SRC
+run_verilator "axil N=8 MAXOUT=32 BP" "$d" tb_axil "-GN=8 -GMAXOUT=32" "$TB/tb_axil.v" $ALL_SRC
+d=$(newdir axil_n4_asic); $PY "$HERE/gen_axil.py" "$d" --n 4 --maxout 32 --pipe 0 --counters 0 --dp-reset 1 --jobs $((C_AXIL / 2)) --seed 59 --bp 0.5
+run_icarus "axil N=4 ASIC nopipe nocnt" "$d" tb_axil "-Ptb_axil.N=4 -Ptb_axil.MAXOUT=32 -Ptb_axil.PIPE_RECOMB=0 -Ptb_axil.COUNTERS=0 -Ptb_axil.DP_RESET=1 -DNRV_ASIC" "$TB/tb_axil.v" $ALL_SRC
+run_verilator "axil N=4 ASIC nopipe nocnt" "$d" tb_axil "-GN=4 -GMAXOUT=32 -GPIPE_RECOMB=0 -GCOUNTERS=0 -GDP_RESET=1 -DNRV_ASIC" "$TB/tb_axil.v" $ALL_SRC
+d=$(newdir axil_n4_legacy); $PY "$HERE/gen_axil.py" "$d" --n 4 --jobs $((C_AXIL / 2)) --seed 60
+run_icarus "axil N=4 legacy-only" "$d" tb_axil "-Ptb_axil.N=4" "$TB/tb_axil.v" $ALL_SRC
+run_verilator "axil N=4 legacy-only" "$d" tb_axil "-GN=4" "$TB/tb_axil.v" $ALL_SRC
 
-echo "=== axi4 -> axi-lite bridge (SoC slot wrapper) ==="
-d=$(newdir axi4); $PY "$HERE/gen_axil.py" "$d" --n 4 --jobs $((C_AXIL / 2)) --seed 61
+echo "=== axi4 -> axi-lite bridge (SoC slot wrapper, drop-in port list) ==="
+d=$(newdir axi4); $PY "$HERE/gen_axil.py" "$d" --n 4 --jobs $((C_AXIL / 2)) --seed 61 --bp 0.4 --no-port
 run_icarus "axi4 bridge+axil N=4" "$d" tb_axi4 "" "$TB/tb_axi4.v" $BRIDGE_SRC
 run_verilator "axi4 bridge+axil N=4" "$d" tb_axi4 "" "$TB/tb_axi4.v" $BRIDGE_SRC
 

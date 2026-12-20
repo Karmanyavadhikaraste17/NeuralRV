@@ -12,6 +12,11 @@
 // Compile-time: -DFW_HEX="\"path/app.imem.hex\""
 // Plusargs    : +heartbeat=N  +cycles=N  +dmem=path.dmem.hex (DINIT=0 images)  +uart_in=TEXT
 //               +uart_file=raw.bin  +stop_after=N  +gpio_in=HEX  +gpio_toggle_mask=HEX +gpio_toggle_period=N
+//               +adxl_wave=file.hex (ADXL345 waveform)  +ina_active_ua=N +ina_sleep_ua=N (INA226 current model)
+//               +pmu_report (print the PMU / clock-gating summary at exit)
+// Sensor bus (Dec 2026): GPIO16 = SCL, GPIO17 = SDA, open-drain wired-AND with
+// pull-ups, connected to sim/models/ina226_model.v (0x40) and adxl345_model.v (0x53).
+// GPIO20 (MISO) is looped back from GPIO19 (MOSI) for the soft-SPI self-test.
 // =============================================================================
 `timescale 1ns/1ps
 `ifndef FW_HEX
@@ -27,7 +32,8 @@ module tb_sdk;
     always #(500_000_000.0 / `TB_CLK_HZ) clk = ~clk;   // CLK_HZ of the DE2-115 top (ALTPLL)
 
     wire [31:0] gpio_oe, gpio_out;
-    reg  [31:0] gpio_in = 32'd0;
+    reg  [31:0] gpio_in_tb = 32'd0;   // +gpio_in / toggles (pins without a model)
+    wire [31:0] gpio_in;
     wire        uart_tx;
     reg         uart_rx = 1'b1;
     wire [6:0]  hex0, hex1, hex2, hex3, hex4, hex5, hex6, hex7;
@@ -48,6 +54,46 @@ module tb_sdk;
         .cycle_count(cycle_count), .instr_count(instr_count)
     );
 
+    // ------------------------------------------------------------ I2C sensor models
+    wire ina_sda_low, adxl_sda_low;
+    wire scl_line = ~(gpio_oe[16] & ~gpio_out[16]);
+    wire sda_line = ~(gpio_oe[17] & ~gpio_out[17]) & ~ina_sda_low & ~adxl_sda_low;
+    assign gpio_in = {gpio_in_tb[31:21], gpio_out[19], gpio_in_tb[19:18], sda_line, scl_line, gpio_in_tb[15:0]};
+
+    // supply-current model for the INA226: CPU0 awake vs in WFI sleep (illustrative numbers,
+    // override with +ina_active_ua / +ina_sleep_ua; they are NOT measured FPGA currents)
+    reg [31:0] ina_active_ua = 32'd60000, ina_sleep_ua = 32'd20000;
+    initial begin
+        if ($value$plusargs("ina_active_ua=%d", ina_active_ua)) ;
+        if ($value$plusargs("ina_sleep_ua=%d", ina_sleep_ua)) ;
+    end
+    wire [31:0] ina_i_ua = dut.u_cpu0.sleeping ? ina_sleep_ua : ina_active_ua;
+    ina226_model  #(.ADDR(7'h40)) u_ina  (.clk(clk), .rst_n(rst_n), .scl(scl_line), .sda(sda_line),
+                                           .sda_low(ina_sda_low), .i_ua(ina_i_ua));
+    adxl345_model #(.ADDR(7'h53)) u_adxl (.clk(clk), .rst_n(rst_n), .scl(scl_line), .sda(sda_line),
+                                           .sda_low(adxl_sda_low));
+
+    // ------------------------------------------------------------ low-power monitor
+    reg [63:0] cpu0_sleep_cyc = 0, cpu0_gated_cyc = 0, cpu1_gated_cyc = 0, cpu0_gclk_edges = 0;
+    always @(posedge clk) if (rst_n) begin
+        if (dut.u_cpu0.sleeping)  cpu0_sleep_cyc <= cpu0_sleep_cyc + 1;
+        if (dut.u_cpu0.clk_gated) cpu0_gated_cyc <= cpu0_gated_cyc + 1;
+        if (dut.u_cpu1.clk_gated) cpu1_gated_cyc <= cpu1_gated_cyc + 1;
+    end
+    always @(posedge dut.u_cpu0.gclk) if (rst_n) cpu0_gclk_edges <= cpu0_gclk_edges + 1;
+    reg pmu_report = 0;
+    initial if ($test$plusargs("pmu_report")) pmu_report = 1;
+    task pmu_summary;
+        begin
+            $display("[TB] low power: cpu0 sleep %0d cycles, clock-enable low %0d, gclk edges %0d of %0d; cpu1 clock-enable low %0d cycles",
+                     cpu0_sleep_cyc, cpu0_gated_cyc, cpu0_gclk_edges, cyc, cpu1_gated_cyc);
+`ifdef NRV_ASIC
+            $display("[TB] NRV_ASIC build: core-0 ICG suppressed %0d clock edges", cyc - cpu0_gclk_edges);
+`endif
+            $display("[TB] ADXL345 model served %0d samples", u_adxl.samples_served);
+        end
+    endtask
+
     // ------------------------------------------------------------ run control
     reg [63:0] cyc = 0;
     reg [63:0] max_cycles;
@@ -62,7 +108,7 @@ module tb_sdk;
     initial begin
         if (!$value$plusargs("cycles=%d", max_cycles)) max_cycles = 3_000_000;
         if (!$value$plusargs("stop_after=%d", stop_after)) stop_after = 0;
-        if ($value$plusargs("gpio_in=%h", gpio_in)) ;
+        if ($value$plusargs("gpio_in=%h", gpio_in_tb)) ;
         if ($value$plusargs("dmem=%s", dmem_file)) begin
             #1 $readmemh(dmem_file, dut.u_dmem_slave.u_mem.mem);
             $display("[TB] DMEM preloaded from %0s", dmem_file);
@@ -84,12 +130,14 @@ module tb_sdk;
         if (rst_n && tohost[0] && cyc > 20) begin
             repeat (2000) @(posedge clk);      // let the last UART byte finish
             if (lpos) uart_flush_line();
+            if (pmu_report) pmu_summary;
             $display("[TB] exit(%0d) after %0d cycles (%0d us @ %0d Hz), instret=%0d",
                      tohost >> 1, cyc, cyc * 1000000 / `TB_CLK_HZ, `TB_CLK_HZ, instr_count);
             $finish;
         end
         if (cyc >= max_cycles) begin
             if (lpos) uart_flush_line();
+            if (pmu_report) pmu_summary;
             $display("[TB] cycle limit %0d reached (instret=%0d)", cyc, instr_count);
             $finish;
         end
@@ -179,7 +227,7 @@ module tb_sdk;
         if ($value$plusargs("gpio_toggle_mask=%h", tog_mask)) ;
         if (!$value$plusargs("gpio_toggle_period=%d", tog_period)) tog_period = 0;
     end
-    always @(posedge clk) if (tog_period != 0 && cyc != 0 && cyc % tog_period == 0) gpio_in <= gpio_in ^ tog_mask;
+    always @(posedge clk) if (tog_period != 0 && cyc != 0 && cyc % tog_period == 0) gpio_in_tb <= gpio_in_tb ^ tog_mask;
 
     reg [31:0] last_gpio = 32'h0;
     always @(posedge clk) if (rst_n && gpio_out !== last_gpio) begin

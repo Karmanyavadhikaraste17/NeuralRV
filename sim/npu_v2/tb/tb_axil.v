@@ -2,6 +2,11 @@
 `timescale 1ns / 1ps
 module tb_axil;
     parameter integer N = 4;
+    parameter integer MAXOUT = 16;
+    parameter integer PIPE_RECOMB = 1;
+    parameter integer COUNTERS = 1;
+    parameter integer DP_RESET = 0;
+    parameter integer WMEM_BYTES = 1024;
     localparam integer MAXT = 200000;
     reg clk = 1'b0, rst_n = 1'b0;
     always #5 clk = ~clk;
@@ -13,14 +18,15 @@ module tb_axil;
     wire [1:0]  bresp, rresp;
     wire [31:0] rdata;
 
-    nrv_vmm_axil #(.N(N)) dut (
+    reg  [15:0] energy_level_in = 16'd0;
+    nrv_vmm_axil #(.N(N), .MAXOUT(MAXOUT), .PIPE_RECOMB(PIPE_RECOMB), .COUNTERS(COUNTERS), .DP_RESET(DP_RESET), .WMEM_BYTES(WMEM_BYTES)) dut (
         .clk(clk), .rst_n(rst_n),
         .s_axil_awaddr(awaddr), .s_axil_awvalid(awvalid), .s_axil_awready(awready),
         .s_axil_wdata(wdata), .s_axil_wstrb(wstrb), .s_axil_wvalid(wvalid), .s_axil_wready(wready),
         .s_axil_bresp(bresp), .s_axil_bvalid(bvalid), .s_axil_bready(bready),
         .s_axil_araddr(araddr), .s_axil_arvalid(arvalid), .s_axil_arready(arready),
         .s_axil_rdata(rdata), .s_axil_rresp(rresp), .s_axil_rvalid(rvalid), .s_axil_rready(rready),
-        .irq(irq));
+        .irq(irq), .energy_level_in(energy_level_in));
 
     reg [95:0] tr [0:MAXT-1];
     integer i, ok, bad, seed, k, timeout;
@@ -96,11 +102,12 @@ module tb_axil;
                     if (irq !== (dut.st_done & dut.c_irqen)) begin bad = bad + 1; $display("FAIL irq"); end
                 end
                 4'd4: repeat (tr[i][63:32]) @(negedge clk);
+                4'd5: energy_level_in = tr[i][47:32];
                 default: done_flag = 1;
             endcase
             i = i + 1;
         end
-        $display("RESULT tb_axil N=%0d: transactions=%0d read_checks_ok=%0d fails=%0d %s", N, i, ok, bad,
+        $display("RESULT tb_axil N=%0d MAXOUT=%0d PIPE=%0d CNT=%0d: transactions=%0d read_checks_ok=%0d fails=%0d %s", N, MAXOUT, PIPE_RECOMB, COUNTERS, i, ok, bad,
                  (bad == 0 && ok > 0) ? "PASS" : "FAIL");
         $finish;
     end

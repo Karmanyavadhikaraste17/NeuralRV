@@ -1,4 +1,20 @@
-# NeuralRV NPU v2 — confidence- and energy-adaptive VMM
+# NeuralRV NPU v2.1 — confidence- and energy-adaptive VMM with bit-plane escalation
+
+> **v2.1 (Dec 2026) in one paragraph.** INT8 weights in [-119, 119] are stored as two
+> signed 4-bit bit-planes (`w = 16·hi + lo`, CONTRACTS.md §5; same 8 bits/weight, no
+> second copy). A **cheap pass** runs only the hi plane through the existing 9×4
+> bit-split multipliers (products ×16), requantizes with the INT8 layer's own M0/shift
+> and measures the confidence margin. The hardware then decides **EXIT / ESCALATE /
+> ACCEPT_CHEAP / SKIP** from the margin and an energy level (register written by
+> firmware from an ADC/INA226 reading, or the `energy_level_in` port). **ESCALATE adds
+> only the lo-plane MACs on top of the kept hi partial sums** (in the core accumulators,
+> or in a small accumulator RAM when the layer has more than 2N outputs). The escalated
+> result is **bit-identical to W8A8** (proved exhaustively per product and on >10⁴
+> random layers, checked on the RTL). v2.1 also adds a pipeline stage before the
+> bit-split recombination (`PIPE_RECOMB`), reset-less datapath flops (`DP_RESET=0`),
+> runtime/compile-time optional clock-gated counters and idle clock gating of the
+> requantizer/confidence unit/config bank. All v2.0 registers, bits and CFU opcodes keep
+> their meaning. Evidence: `sim/npu_v2/RESULTS_v2_1.md`.
 
 This directory holds a small INT8 accelerator for always-on edge inference. It
 does a **cheap pass first**: 4-bit weights (W4A8) and/or fewer active rows.
@@ -38,15 +54,15 @@ Everything is plain Verilog-2005. It synthesises with yosys, passes
 
 | file | content |
 |---|---|
-| `nrv_vmm_core.v` | N×N weight-stationary array, modes, row mask, zero-skip, counters (`ADAPTIVE=0` builds the INT8-only baseline) |
+| `nrv_vmm_core.v` | N×N weight-stationary array, modes (W8A8 / W4A8 / BP-hi ×16), row mask, zero-skip, optional pipeline, counters (`ADAPTIVE=0` builds the INT8-only baseline) |
 | `nrv_vmm_row.v` | one array row: stationary weights, operand-isolation registers, bit-split multipliers, accumulators, optional ICG |
 | `nrv_icg.v` | behavioural latch-based ICG cell, used only under `` `define NRV_ASIC `` |
 | `nrv_requant.v` | 3-stage pipelined bias + SRDHM + RDBPOT + zero point + clamp (CONTRACTS §1) |
 | `nrv_confidence.v` | streaming top-1/top-2/margin, exit flag, energy-budget escalation policy (CONTRACTS §3) |
 | `nrv_sram_bw.v` | 1W1R synchronous byte-enable SRAM model (swap for a macro in ASIC) |
-| `nrv_vmm_axil.v` | AXI4-Lite accelerator: SRAMs, sequencer, requant, confidence, auto-escalation |
+| `nrv_vmm_axil.v` | AXI4-Lite accelerator: SRAMs, sequencer, requant, confidence, legacy auto-escalation, **v2.1 bit-plane job flow + policy + ACCRAM** |
 | `nrv_axi4_to_axil.v` | AXI4 (bursts, IDs) to AXI4-Lite bridge |
-| `nrv_vmm_axi4.v` | **drop-in for `axi4_npu_slave`**: same port list, bridge + AXI-Lite VMM |
+| `nrv_vmm_axi4.v` | **drop-in for `axi4_npu_slave`**: same port list, bridge + AXI-Lite VMM (`energy_level_in` tied to 0) |
 | `nrv_vmm_cfu.v` | CFU-Playground interface (`cmd_*`/`rsp_*`) for VexRiscv |
 | `nrv_cfu_top.v` | `module Cfu` naming shim required by the CFU-Playground / LiteX flow |
 | `nrv_vmm_regs.h` | C header: register offsets, bits, CFU opcode macros |
@@ -61,7 +77,9 @@ symmetric (`w_zp = 0`). Activations are asymmetric INT8.
 |---|---|
 | `N` | 4 (default), 8 or 16 |
 | `ADAPTIVE` | 1 = proposed core; 0 = baseline (W8A8 only, shared activation register, one 9×8 multiplier per PE, no gating) |
-| `COUNTERS` | 1 = 32-bit activity counters present |
+| `COUNTERS` | 1 = 32-bit activity counters present (runtime freeze with `cnt_en=0`, ICG-gated under `NRV_ASIC`) |
+| `PIPE_RECOMB` | 1 (v2.1 default) = register the two tree sums before the bit-split recombination + 32-bit accumulate (baseline: register the tree sum). Latency +1 cycle |
+| `DP_RESET` | 0 (v2.1 default) = no reset on datapath registers that are only read under a reset valid/active bit (operand-isolation activations, weights, pipeline sums); 1 = v2.0 style. With 0, every weight lane that can be activated must be written once after reset (the AXI sequencer always does) |
 
 **Modes.**
 * `mode_w4=0` **W8A8**: row *r* gives channel *r*. `y[r]` for `r<N`, and the upper N outputs read 0.
@@ -69,6 +87,12 @@ symmetric (`w_zp = 0`). Activations are asymmetric INT8.
   `byte = (w[2r+1] & 0xF) << 4 | (w[2r] & 0xF)`. Row *r* produces channels
   `2r` (low nibble) → `y[2r]` and `2r+1` → `y[2r+1]`, so **2N outputs per pass**
   from the same weight traffic.
+* `mode_w4=1, bp_hi=1` **BP hi pass** (v2.1): same packed nibble format, holding the hi
+  bit-plane of channels 2r / 2r+1; both channel sums are scaled by 16 before
+  accumulation (`acc += 16·Σ hi·x`). A following `mode_w4=1, bp_hi=0` pass **without
+  `acc_clear`** adds the lo plane: `acc = 16·acc_hi + acc_lo` = the exact W8A8 accumulator.
+  New ports: `bp_hi`, `cnt_en`, `lane_ops[9:0]` (popcount of the computing lanes of the
+  current `x_valid`, used by the wrapper's 4-bit-MAC counters).
 * **Bit-split lane multiplier.** Each lane has two 9×4 multipliers, `P_lo = xs·w[3:0]`
   and `P_hi = xs·w[7:4]`. The low nibble is **unsigned in W8A8** and **signed in
   W4A8**; that difference is a single AND gate on the 5th bit. W8A8 works because
@@ -98,7 +122,8 @@ still toggle (see RESULTS.md).
 **Interface rules**
 * Weight rows are written with `w_we/w_row/w_data/w_be`, one row per cycle.
   `w_we` must not be asserted in the same cycle as `x_valid`.
-* `x_valid` in cycle *t* → accumulators are updated at the end of *t+1*. `busy = x_valid | v1`.
+* `x_valid` in cycle *t* → accumulators are updated at the end of *t+1* (`PIPE_RECOMB=0`)
+  or *t+2* (`PIPE_RECOMB=1`). `busy = x_valid | v1 (| v2)`.
 * `acc_clear` wins over an accumulation in flight.
 * Counters, all 32-bit and wrapping. One *lane-op* is one activation of an
   8-bit lane multiplier, which is 1 MAC in W8A8 or 2 MACs in W4A8. For each
@@ -162,8 +187,8 @@ busy. Register accesses never stall. Register writes ignore WSTRB.
 |---|---|---|---|
 | 0x000 | ID | RO | `0x4E525632` ("NRV2") |
 | 0x004 | INFO | RO | `{N[31:24], WMEM words[23:12], XMEM words[11:0]}` |
-| 0x008 | CTRL | RW | b0 START (W1, ignored while busy), b1 CLEAR_ACC, b2 MODE_W4, b3 ZSKIP, b4 AUTO_ESC, b5 CONF_SRC (0 = INT8 outputs, 1 = INT32 acc), b6 IRQ_EN, b7 POST (requant + confidence after the pass), b8 CNT_CLEAR (W1) |
-| 0x00C | STATUS | R/W1C | b0 BUSY, b1 DONE (W1C), b2 EXIT, b3 ESCALATE (last decision), b4 ESCALATED (pass B ran), b5 current MODE_W4, b6 PASS_B |
+| 0x008 | CTRL | RW | b0 START (W1, ignored while busy), b1 CLEAR_ACC, b2 MODE_W4, b3 ZSKIP, b4 AUTO_ESC, b5 CONF_SRC (0 = INT8 outputs, 1 = INT32 acc), b6 IRQ_EN, b7 POST (requant + confidence after the pass), b8 CNT_CLEAR (W1); **v2.1:** b9 BP (bit-plane job), b10 BP_FULL (always escalate → exact W8A8), b11 SKIP_EN, b12 LVL_SRC (1 = `energy_level_in` port), b13 CNT_OFF (freeze + clock-gate all counters) |
+| 0x00C | STATUS | R/W1C | b0 BUSY, b1 DONE (W1C), b2 EXIT, b3 ESCALATE (last conf-unit decision; legacy cascade only, 0 in BP jobs), b4 ESCALATED (pass B / BP lo pass ran), b5 current MODE_W4, b6 PASS_B; **v2.1:** b7 BP job, b8 BP job escalated |
 | 0x010 | ROW_EN_A | RW | row mask, pass A (reset: all 1) |
 | 0x014 | KT | RW | number of K-chunks (K/N) |
 | 0x018 | WBASE_A | RW | WMEM word base, pass A |
@@ -184,7 +209,11 @@ busy. Register accesses never stall. Register writes ignore WSTRB.
 | 0x058 / 0x05C | TOP1_VAL / TOP2_VAL | RO | last top-1 / top-2 values |
 | 0x060 | CONF_PUSH | WO | push a value into the confidence unit (software-fed mode, idle only) |
 | 0x064 | CONF_PUSH_LAST | WO | push the last value and decide (esc_en = 1) |
-| 0x068 / 0x06C | POFF_A / POFF_B | RW | per-channel parameter-table offset for pass A / B (`idx = (c + POFF) mod 2N`) |
+| 0x068 / 0x06C | POFF_A / POFF_B | RW | per-channel parameter-table offset for pass A / B (`idx = (c + POFF) mod 2N`; BP jobs: `idx = (c + POFF_A) mod PD`) |
+| 0x070 | ENERGY_LEVEL | RW | **v2.1** [15:0] energy level written by firmware (ADC / INA226 reading, any monotonic unit) |
+| 0x074 | SKIP_LEVEL | RW | **v2.1** [15:0] SKIP threshold (`CTRL.SKIP_EN` and level < SKIP_LEVEL → no inference) |
+| 0x078 | DECISION | RO | **v2.1** [1:0] code 0 EXIT / 1 ESCALATE / 2 ACCEPT_CHEAP / 3 SKIP, [8] valid (cleared at BP START), [31:16] effective level now |
+| 0x07C | FEATURES | RO | **v2.1** `{8'h21, 2'b0, PD[5:0], 12'b0, DP_RESET, COUNTERS, PIPE_RECOMB, BP=1}` |
 | 0x080 | CNT_SEQ_CYC | RO | cycles the sequencer was busy (all wrapper/core counters clear with CTRL.b8) |
 | 0x084 | CNT_CORE_CYC | RO | core busy cycles |
 | 0x088 | CNT_MACS | RO | lane-ops issued |
@@ -196,9 +225,12 @@ busy. Register accesses never stall. Register writes ignore WSTRB.
 | 0x0A0 | CNT_TSKIP | RO | whole tiles skipped (all-zero activation chunk) |
 | 0x0A4 | CNT_ESCAL | RO | escalation decisions |
 | 0x0A8 | CNT_DEC | RO | confidence decisions |
-| 0x100+4c | ACC[c] | RO | `y[c]` (int32), view depends on the current mode |
-| 0x180+4c | OUT8[c] | RO | requantized output (sign-extended) |
-| 0x200+4c | BIAS[c] | RW | per-channel bias (int32), c < 2N |
+| 0x0AC | CNT_MACS_HI | RO | **v2.1** 4-bit MACs issued in BP hi-plane passes (2 per lane-op) |
+| 0x0B0 | CNT_MACS_LO | RO | **v2.1** 4-bit MACs issued in BP lo-plane (escalation) passes |
+| 0x0B4 / 0x0B8 / 0x0BC / 0x0C0 | CNT_BP_ESC / _EXIT / _ACCEPT / _SKIP | RO | **v2.1** BP decisions by type |
+| 0x100+4c | ACC[c] | RO | `y[c]` (int32), view depends on the current mode; **after a BP job: ACCRAM[c]** (final raw accumulator: 16·acc_hi, or 16·acc_hi + acc_lo if escalated; no bias), c < PD |
+| 0x180+4c | OUT8[c] | RO | requantized output (sign-extended), c < PD |
+| 0x200+4c | BIAS[c] | RW | per-channel bias (int32), c < PD = max(2N, MAXOUT) (v2.0: 2N) |
 | 0x280+4c | M0[c] | RW | per-channel Q31 multiplier (reset 2³⁰) |
 | 0x300+4c | SHIFT[c] | RW | per-channel shift (signed 6-bit) |
 
@@ -240,6 +272,61 @@ int cls = NRV_VMM_REG(NRV_TOP1_IDX);
 NRV_VMM_REG(NRV_STATUS) = NRV_ST_DONE;   // W1C
 ```
 
+### v2.1 bit-plane (BP) job — partial-sum-reuse escalation
+
+Parameters of `nrv_vmm_axil` (and `nrv_vmm_axi4`): `MAXOUT` (default 16, power of two
+≤ 32), `COUNTERS` (1), `PIPE_RECOMB` (1), `DP_RESET` (0). `PD = max(2N, MAXOUT)` is the
+depth of the per-channel tables, OUT8 and the accumulator RAM, i.e. the largest BP layer
+(C ≤ PD) handled in one job; the register windows hold 32 entries, so PD ≤ 32. Larger
+layers: split the outputs into jobs of ≤ PD channels in software (each job decides on its
+own channels) or feed the logits to `CONF_PUSH`.
+
+**Memory layout** (C outputs, T = ceil(C / 2N) output tiles, KT = K / N chunks):
+`WMEM[WBASE_A + (t·KT + kt)·N + r]` byte *j* = `pack(hi[2N·t + 2r][kt·N + j], hi[2N·t + 2r + 1][kt·N + j])`
+(CONTRACTS §2 nibble packing, low nibble = even channel); the lo plane identically at
+`WBASE_B`. Activations as before at `XBASE`. Channels ≥ C in the last row/tile are
+don't-care (never post-processed); rows not needed by the last tile are not read.
+
+**Flow** (`CTRL.BP = 1`, `NOUT_A = C`):
+1. `level = CTRL.LVL_SRC ? energy_level_in : ENERGY_LEVEL` (sampled with the START write).
+   `SKIP_EN & level < SKIP_LEVEL` → DECISION = SKIP, DONE; no SRAM read, no MAC.
+2. **Cheap pass**, every tile: clear, hi plane through the core with ×16, rows auto-masked;
+   post-processing of the tile's channels: `ACCRAM[c] = acc`, `OUT8[c] = requant(acc, BIAS/M0/SHIFT[(c+POFF_A) mod PD])`,
+   value (OUT8 or acc per `CONF_SRC`) → confidence unit; channel C−1 closes the vector.
+3. **Decision**: `BP_FULL` → ESCALATE; `margin ≥ THRESH` → EXIT; `AUTO_ESC & level ≥ MIN_LEVEL` → ESCALATE;
+   else ACCEPT_CHEAP. The legacy BUDGET/ESC_COST token bucket is **not** used by BP jobs.
+4. **ESCALATE**: lo plane from `WBASE_B`, accumulated on top of the kept partial sums —
+   T = 1: in the core accumulators (no clear); T > 1: core cleared per tile and
+   `ACCRAM[c]` added in post-processing. Requant + confidence run again, so OUT8,
+   TOP1/MARGIN and ACC hold the **exact W8A8** layer result.
+
+Cycle cost per tile pass: as a legacy W4A8 pass with ⌈nt/2⌉ rows (`rows + 3` cycles per
+non-skipped chunk, +1 drain cycle with `PIPE_RECOMB`) plus about `nt + 5` post cycles.
+
+**Programming sequence (C ≤ PD, here a 12-class exit layer on N=4, two tiles):**
+```c
+#include "nrv_vmm_regs.h"
+// hi planes at word 0, lo planes at word hi_words (written once, same 8 bits/weight)
+NRV_VMM_REG(NRV_KT) = K / 4;            NRV_VMM_REG(NRV_XZP) = (uint8_t)x_zp;
+NRV_VMM_REG(NRV_WBASE_A) = 0;           NRV_VMM_REG(NRV_WBASE_B) = hi_words;
+NRV_VMM_REG(NRV_NOUT_A) = 12;           NRV_VMM_REG(NRV_POFF_A) = 0;   // BIAS/M0/SHIFT[0..11] = INT8 layer params
+NRV_VMM_REG(NRV_THRESH) = 12;           NRV_VMM_REG(NRV_MIN_LEVEL) = 300;
+NRV_VMM_REG(NRV_SKIP_LEVEL) = 100;
+NRV_VMM_REG(NRV_ENERGY_LEVEL) = ina226_bus_mV() / 10;   // or CTRL.LVL_SRC + energy_level_in
+NRV_VMM_REG(NRV_CTRL) = NRV_CTRL_START | NRV_CTRL_BP | NRV_CTRL_ZSKIP | NRV_CTRL_AUTO_ESC
+                      | NRV_CTRL_SKIP_EN;
+while (!(NRV_VMM_REG(NRV_STATUS) & NRV_ST_DONE)) { /* or WFI on irq */ }
+uint32_t d = NRV_VMM_REG(NRV_DECISION) & 3;            // EXIT / ESCALATE / ACCEPT / SKIP
+int cls = (d == NRV_DEC_SKIP) ? -1 : (int)NRV_VMM_REG(NRV_TOP1_IDX);
+NRV_VMM_REG(NRV_STATUS) = NRV_ST_DONE;
+```
+Hidden layers that must be exact: `NRV_CTRL_BP | NRV_CTRL_BP_FULL` (two INT4 passes = same
+lane-op count and weight bytes as one W8A8 pass). Cheap-only hidden layers: `THRESH = 0`.
+**Accuracy caveat:** partial sums can only be reused for a layer whose *inputs* did not
+change; escalating an early layer changes all later layers' inputs, which then need a
+full (BP_FULL) recompute. The intended use is a W8A8 (or BP_FULL) backbone with a BP exit
+layer, or per-layer decisions on exact inputs.
+
 ## 5. CFU (`nrv_vmm_cfu`, VexRiscv CfuPlugin)
 
 * Ports follow CFU-Playground: `cmd_valid/cmd_ready`,
@@ -264,14 +351,19 @@ NRV_VMM_REG(NRV_STATUS) = NRV_ST_DONE;   // W1C
 | 4 | 3 | | `x_zp = in0[7:0]` |
 | 4 | 4 | | `M0 = in0, shift = in1[5:0]` |
 | 4 | 5 | | `{act_max, act_min, y_zp} = in0[23:0]` |
-| 4 | 6 | | → counter `in0`: 0 lane-ops, 1 gated, 2 busy cycles, 3 W8↔W4 switches, 4 commands, 5 decisions, 6 escalations |
+| 4 | 6 | | → counter `in0[3:0]`: 0 lane-ops, 1 gated, 2 busy cycles, 3 W8↔W4 switches, 4 commands, 5 decisions, 6 escalations; **v2.1:** 7 BP-hi lane-ops, 8 EXIT, 9 ESCALATE, 10 ACCEPT, 11 SKIP decisions |
 | 4 | 7 | | clear counters |
 | 4 | 8 / 9 | | write / read policy reg `in0` (0 THRESH, 1 BUDGET, 2 MIN_LEVEL, 3 ESC_COST) |
 | 4 | 10 | | zero-skip enable = `in0[0]` |
 | 4 | 11 / 12 | | → top1 / top2 value of the last decision |
 | 5 | – | REQUANT | → `requant(acc=in0, bias=in1)` using the stored M0/shift/zp/clamp (bit-exact) |
 | 6 | 0 / 1 / 2 | CONF | 0: push `in0`; 1: push the last value → margin; 2: → `{exit[31], escalate[30], top1_idx[15:0]}` |
-| 7 | – | ID | → `0x4E524346` ("NRCF") |
+| 7 | 0 / 1 | ID | 0: → `0x4E524346` ("NRCF"); 1: → `0x21000001` (v2.1, BP ops) |
+| 1 | b1=S16 | MAC4_BPHI | **v2.1**: W4 MAC with both products ×16 (hi plane); then MAC4_W4 without clear adds the lo plane → acc0/acc1 = exact INT8 dots of channels 2p/2p+1 |
+| 2 | b2=S16 (with b1=W4) | MAC4_BUF_BPHI | **v2.1**: same from WBUF |
+| 4 | 13 | | **v2.1** `energy_level = in0[15:0], skip_level = in1[15:0]` (returns the previous `{skip, level}`) |
+| 4 | 14 | | **v2.1** → 1 if `level < skip_level` (SKIP; counted) |
+| 4 | 15 | | **v2.1** → decision from the last CONF decision: `in0[0]` force → 1 ESCALATE; exit → 0 EXIT; `in0[1]` auto & `level ≥ MIN_LEVEL` → 1; else 2 ACCEPT_CHEAP (counted) |
 
 C macros for every op (`.insn r CUSTOM_0, …`) are in `nrv_vmm_regs.h`. An
 INT8 dot product of length K takes K/4 CFU instructions:
@@ -314,7 +406,7 @@ SoC. Compile firmware with `-DNRV_VMM_BASE=0x80005000u`.
 ### (C) VexRiscv / LiteX (CFU)
 
 * Add `nrv_cfu_top.v` (`module Cfu`), `nrv_vmm_cfu.v`, `nrv_requant.v` and
-  `nrv_confidence.v` as the CFU sources. Use a CPU variant with the
+  `nrv_confidence.v` as the CFU sources (plus `nrv_icg.v` when building with `NRV_ASIC`). Use a CPU variant with the
   `CfuPlugin`, for example LiteX `--cpu-type vexriscv --cpu-variant full+cfu`
   with the CFU file list.
 * The opcode is custom-0 (0x0B), R-type.
@@ -330,9 +422,14 @@ SoC. Compile firmware with `-DNRV_VMM_BASE=0x80005000u`.
   the activation chunks presented between loads*. The CFU `MAC4_BUF` reuses
   weights across many activations, for example for convolution windows. A
   double-buffered weight tile is future work.
-* **Hardware auto-escalation** re-runs **one** W8A8 pass, so it covers exit
-  layers with C ≤ N (N=4: 4 classes; N=8: 8 classes). Larger layers escalate
-  under software control.
+* **Legacy hardware auto-escalation** re-runs **one** W8A8 pass, so it covers exit
+  layers with C ≤ N. **v2.1 BP jobs** cover C ≤ PD (default 16; MAXOUT up to 32) with
+  tiling and the accumulator RAM; larger layers are split by software.
+* **ACCRAM / tables** are flip-flop arrays (PD × 32 b ACCRAM without reset; tables with
+  reset). On an FPGA they are LUT/FF, not block RAM (≤ 32 entries). `MAXOUT=8` (N=4)
+  removes the extra entries when only single-tile BP layers are needed.
+* **COUNTERS=0** now synthesises with yosys (the v2.0 hold-at-zero block had no reset
+  branch and yosys rejected it).
 * **NOUT / POFF** are the caller's responsibility. In W8A8 only `y[0..N-1]`
   are meaningful.
 * The 1 KB memories are small (1024 INT8 / 2048 INT4 weights). Use the

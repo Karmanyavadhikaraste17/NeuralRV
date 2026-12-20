@@ -1,0 +1,57 @@
+
+![crossover](coupling_crossover.png)
+
+## 3. The crossover (the Gap-4 result)
+
+1. **The deciding variable is weight re-use, not size.** If a weight matrix is used once
+   (FC layers, batch-1 GEMV) and has fewer than about 4 K weights, **tight wins by 1.5-4x**. The bus
+   pass overhead (about 11 bus transactions + polling per 4 output rows) cannot be amortised. If the same W is
+   re-used across many calls (conv/im2col; 32-256 calls here) and fits WMEM, **loose wins
+   by 1.8-2.2x** over tight. Each VMM tile then costs `rows+3` cycles with **zero CPU
+   instructions per MAC**: the CPU only uploads x and reads 4 accumulators. The CPU retires 2.2-2.9x
+   fewer instructions than with the CFU (Table 5).
+2. **Loose coupling only pays with weight residency or DMA.** `LOOSE_PIO` (the CPU stores the
+   weights on every call) never wins. It runs at 0.2-0.75x the speed of `TIGHT` on every workload, because moving the weights
+   costs more than computing with them. A bus-attached NPU on this class of SoC needs local weight
+   residency (or a DMA engine plus a compiler-emitted tile layout) to be worth having.
+3. **Large single-use matrices flip to loose when there is DMA.** 256x256 (64 KB of weights, 16x the D$):
+   `LOOSE_DMA` 112 k cycles vs `TIGHT` 187 k (1.67x). The CFU stream stalls on D$ refills, while the
+   DMA streams weights into WMEM at bus rate as the array computes. At 16x64 and 64x64 the two are within 2%.
+4. **Ragged shapes favour the tight weight buffer.** `VIB_L0` (16x15: the rows are not word-aligned)
+   makes the streaming CFU path *slower than software* (0.66x) because it assembles bytes on every call. The
+   `TIGHT_BUF` path packs W into the CFU's WBUF once, which gives 3.07x. That beats loose (2.67x), which also packs once
+   but pays the bus pass overhead on a 16-row layer.
+5. **Measured crossover rule** (it is what `backend_hybrid.c` implements):
+   `W re-used AND rows*ceil(cols/4) <= 256 words  -> TIGHT_BUF`;
+   `W re-used AND fits 4 KB WMEM AND cols >= 32   -> LOOSE (resident, DMA)`;
+   `single use AND rows*cols >= 16 K               -> LOOSE (DMA)`;
+   otherwise `TIGHT`.
+6. **Hybrid.** On the vibration CNN the hybrid policy is **1.59x faster than all-tight** and 1.02x faster than
+   all-loose, and it is within 3% of the per-layer oracle. On KWS it is 2.16x faster than all-tight and within 1% of
+   the oracle and of all-loose, because every heavy layer is a re-used conv. On the 288-MAC DHT MLP the
+   hybrid **loses** to all-tight (1,720 vs 1,016 cycles). This is a fixed dispatch cost of a few hundred
+   cycles (the extra call layer, the policy memo, and the backend state touched after the cache
+   invalidation). Such tiny models should bind a backend at compile time. That is a one-line change in the
+   generated code (`-DNRV_BACKEND_CFU`).
+7. **Bit-plane cheap pass (CONTRACTS §5, Table 4).** Cost of the cheap hi-plane pass relative to the W8A8
+   pass of the same coupling: tight 0.53-0.57x (MAC4_W4: two output rows per instruction), loose 0.51-0.65x
+   (VMM W4A8: 8 rows per pass). A full escalation (cheap + lo plane) costs 1.35-1.43x of W8A8 on tight
+   and 1.11-1.23x on loose. The overhead comes from issuing two plane passes (two `CLEAR`/read cycles). npu_v2 v2.1's
+   native BP job (`CTRL.BP`, partial-sum re-use in ACCRAM) and the CFU's `MAC4_BPHI` (x16 into the
+   same accumulator) are designed to remove most of that overhead. They are not yet used by these backends,
+   which keep the CONTRACTS §6 `acc_hi`/`acc_lo` interface. This is the next measurement.
+
+What this does **not** show yet. Read this before you write the paper.
+* **Energy.** The loose path retires 2.2-4x fewer instructions than the tight path on the heavy layers (5-27x fewer than SW), so the CPU could
+  sleep (WFI on the VMM IRQ) while the VMM runs. That is the expected energy win, but it is **not measured**.
+  The next step is a VCD from `nrv_soc_sim.py --trace` into Quartus PowerPlay, or an INA226 on the board.
+* **Memory system.** The simulation uses on-chip RAM with a 1-cycle Wishbone ack. On the DE2-115 the program
+  runs from SDRAM (LiteDRAM, L2 8 KB). That slows the TIGHT stream on D$ misses and the DMA reads.
+  Re-run `coupling_bench` on the board: it prints the same `RES,` lines.
+* **The loose port here is the best case for loose coupling**: a single master, no clock-domain crossing.
+  A crossbar with other masters would add latency to every pass.
+* **The DMA layout is compiler-assisted**: the tile-layout copy is prepared offline (it is what `nrvc`
+  would emit). Its preparation is not timed.
+* **Two attachment points, one datapath design.** The CFU and the VMM implement the same INT8
+  MAC4/requant/confidence arithmetic from the same RTL library, but they are separate instances.
+  The comparison is "same IP, two couplings". It is not one physical array shared by both ports.

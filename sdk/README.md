@@ -99,8 +99,13 @@ Other targets: `make examples` (all), `make size`, `make regs`, `make clean`,
 | Interrupts | `nrv_irq.h` | `nrv_irq_attach(NRV_IRQ_TIMER/EXTERNAL, fn)`, `nrv_irq_enable/disable`, `nrv_irq_global_enable/disable`, `nrv_irq_save/restore`, `nrv_trap_attach(fn)` (ecall / illegal instruction), external sources `nrv_irq_ext_enable(NRV_IRQ_SRC_UART/NPU/DMA)`, `nrv_irq_ext_pending()`, `nrv_irq_ext_clear()` |
 | 7-segment | `nrv_seg7.h` | `nrv_seg7_hex(u32)`, `nrv_seg7_dec(i32)`, `nrv_seg7_raw(segs[8])`, `nrv_seg7_enable(mask)`, `nrv_seg7_clear()` |
 | NPU | `nrv_npu.h` | `nrv_npu_tile4(W,x,bias,y)`, `nrv_npu_matvec(W,x,bias,y,M,K)` (any size, tiled 4x4), `nrv_npu_matvec_ref()` (bit-exact CPU reference), perf counters |
-| NPU v2 (adaptive VMM) | `nrv_vmm.h` | Only on SoCs built with `NRV_NPU_V2`: `nrv_vmm_present()`, `nrv_vmm_pack_w8/w4/x()`, `nrv_vmm_write_wmem/xmem()`, `nrv_vmm_set_requant/output/policy()`, `nrv_vmm_run(&job,&res)` (cheap W4A8 pass -> confidence -> automatic W8A8 escalation under an energy budget), `nrv_vmm_read_counters()` |
+| NPU v2 (adaptive VMM) | `nrv_vmm.h` | Only on SoCs built with `NRV_NPU_V2`: `nrv_vmm_present()`, `nrv_vmm_pack_w8/w4/x()`, `nrv_vmm_write_wmem/xmem()`, `nrv_vmm_set_requant/output/policy()`, `nrv_vmm_run(&job,&res)` (cheap W4A8 pass -> confidence -> automatic W8A8 escalation under an energy budget), `nrv_vmm_read_counters()`; **v2.1 bit-plane:** `nrv_vmm_bp_supported(&pd)`, `nrv_vmm_pack_bp(hi, lo, W, C, K)`, `nrv_vmm_pack_bp_plane()`, `nrv_vmm_bp_run(&job, &res)` (ENERGY_LEVEL / SKIP_LEVEL / DECISION), `nrv_vmm_decision_name()` |
 | DMA | `nrv_dma.h` | `nrv_dma_copy(dst,src,words)`, `nrv_dma_fill`, `nrv_dma_copy2d`, `NRV_DMA_START/WAIT` (custom-0 `npu.start`/`npu.wait`) |
+| Low power / PMU | `nrv_pmu.h` | `nrv_wfi()`, `nrv_sleep_until(&flag)` (race-free WFI loop), `nrv_pmu_clocks(mask)` / `clock_on/off` (NPU, DMA, SEG7, CPU1), `nrv_pmu_read/clear/delta()` (sleep / active / gated cycles, wake-ups, per-block clock-on cycles), `nrv_pmu_duty_permille()`, `nrv_pmu_set_energy_level()`, `nrv_pmu_set_policy(min, skip)`, `nrv_pmu_policy_pre/action()` (CONTRACTS.md 5: EXIT / ESCALATE / ACCEPT_CHEAP / SKIP), `nrv_pmu_mark()` |
+| Soft I2C | `nrv_i2c.h` | bit-banged open-drain master on any two GPIOs (default SCL 16 / SDA 17; DIR register = open drain), clock stretching, bus recovery: `nrv_i2c_init(&bus, scl, sda, hz)`, `read/write`, `probe`, `read_reg/write_reg`, 16-bit big-endian helpers |
+| Soft SPI | `nrv_spi_soft.h` | bit-banged SPI mode 0/3: `nrv_spi_init`, `nrv_spi_transfer` |
+| INA226 / INA219 | `nrv_ina2xx.h` | `nrv_ina_init(&d, &bus, 0x40, NRV_INA226, shunt_mohm, max_ma)`, `nrv_ina226_config(avg, ct, ct, mode)`, `nrv_ina_read_fast()` (shunt + bus -> uA, uW from one conversion), `nrv_ina_read()` (+ CURRENT/POWER registers), `nrv_ina226_ready()` |
+| Accelerometer | `nrv_accel.h` | ADXL345 (0x53) and MPU-6050 (0x68): `nrv_accel_init(&a, &bus, type, addr, rate, range_g)`, `nrv_accel_read(xyz)`, `nrv_accel_read_x()`, `nrv_accel_fifo_entries()` |
 | DHT11 | `nrv_dht11.h` | `nrv_dht11_init(pin)`, `nrv_dht11_read(&reading)` |
 | Registers | `neuralrv_regs.h` | Generated from `soc/neuralrv.json`: `NRV_<PERIPH>_<REG>`, `_Pos/_Msk` fields, `NRV_<PERIPH>_REGS->REG` structs, CSR numbers |
 | Board | `nrv_config.h` | `NRV_CLK_HZ`, `NRV_LED0..3` (LEDG0..3), `NRV_SENSOR_PIN` (8) |
@@ -127,7 +132,11 @@ peripheral views) and `docs/REGISTERS.md`.
 | `dht_anomaly` | DHT11 -> nrvc-compiled INT8 MLP (`sw/compiled_model.c` + `sw/nrv_nn`) -> LEDs/7-seg alert; boots with a bit-exact check against the numpy golden model. `USE_NPU=1` runs the FC layers on the NPU | 11580 (CPU) / 12132 (NPU), picolibc |
 | `vibration_ee` | bearing-fault 1-D CNN with early exit (`models/vibration`), bit-exact vs golden, cycles adaptive vs full. Needs `DINIT=0` (+`+dmem=` in simulation): 13 KB of constants | 7104 + 13332 B DMEM image |
 | `hw_selftest` | byte/half MMIO stores, illegal-instruction trap, NPU/DMA interrupts, UART W1C | 7108 |
-| `vmm_adaptive_demo` | NPU v2: W4A8 exit layer -> hardware confidence -> W8A8 escalation under a budget, counters (SoC built with `NRV_NPU_V2`) | 8972 |
+| `vmm_adaptive_demo` | NPU v2: W4A8 exit layer -> hardware confidence -> W8A8 escalation under a budget, counters; **part 2 (v2.1):** 10-class bit-plane exit layer, hardware DECISION EXIT / ESCALATE (lo-plane partial-sum reuse) / ACCEPT_CHEAP / SKIP from ENERGY_LEVEL / MIN_LEVEL / SKIP_LEVEL, all bit-exact (SoC built with `NRV_NPU_V2`) | |
+| `pmu_wfi_selftest` | WFI sleep + precise wake-up (mepc = wfi+4), MIE=0 wake, NPU-done wake, PMU counters, block clock gates + auto-wake, CPU1 halt, energy policy, duty cycle | 13892 |
+| `sensors_selftest` | soft I2C + INA226 (calibration, sleep vs busy current) + ADXL345 + soft-SPI loopback (simulation models in `sim/models/`) | 14160 |
+| `power_monitor` | INA226 sampling in a timer ISR, idle (WFI) / workload phases, CSV for `tools/energy/ina226_logger.py` | |
+| `always_on_vibration` | **flagship**: timer + WFI sampling of an ADXL345 -> CWRU bearing-fault CNN (`models/vibration/build_cwru`), alarm GPIO, per-window active/sleep cycles and duty; `CASCADE=1` bit-plane cascade driven by PMU.ENERGY_LEVEL; `CASCADE=1 VMM=1` bit-plane matvecs on the NPU v2.1. `DINIT=0` (DMEM preloaded) | 14784 (w4) / 16508 (cascade) / 18176 (+VMM) code |
 
 Applications that need extra sources (a compiled model, `sw/nrv_nn`) put an
 `app.mk` next to `main.c` adding `EXTRA_SRCS`, `APP_INCS`, `APP_DEFS`
@@ -136,6 +145,23 @@ Applications that need extra sources (a compiled model, `sw/nrv_nn`) put an
 | `dht_anomaly` | DHT11 -> 2-layer INT8 net on NPU (CPU cross-check) -> LEDs/7-seg alert | 9388 / 14512 |
 
 IMEM is 32 KiB. DMEM (32 KiB) holds .rodata/.data/.bss, heap and a 4 KiB stack.
+
+### Always-on vibration (flagship) in 30 seconds
+```
+python examples/always_on_vibration/gen_testdata.py          # after a model rebuild only
+make APP=examples/always_on_vibration CASCADE=1 APP_CFLAGS="-DSIM_TEST -DSHORT=1 -DFRONTEND=0 -DGAP_MS=0 -DSAMPLE_US=600"
+B=build/always_on_vibration-vibnet_cwru_s_bp
+sim/run_example.sh $B/always_on_vibration.imem.hex 80000000 +dmem=$B/always_on_vibration.dmem.hex \
+     +adxl_wave=$PWD/examples/always_on_vibration/adxl_wave.hex +pmu_report
+python ../tools/energy/estimate.py --power ../tools/energy/power_fpga_de2115.yaml --from-log <that log>
+```
+`SHORT=1` ("shortened windows") acquires only the last 64 samples of each window over
+I2C (the rest comes from the CWRU test vector) so every decision can be checked against
+the golden model; drop `SIM_TEST/SHORT` on the board (1 kHz sampling, AGC front end,
+INA226-fed energy level, `GAP_MS` sleep between windows). One soft-I2C x-axis read costs
+~12 k cycles (0.5 ms @ 25 MHz), so the soft I2C limits sampling to ~1-2 kHz; the CWRU
+model was trained at 12 kHz - for real-rate vibration use SPI or a hardware I2C/FIFO
+burst (TODO), and retrain at the board sample rate.
 
 ## 5. How a program boots (memory model)
 
@@ -169,7 +195,9 @@ peripherals) and prints `[UART]` lines decoded from the TX pin, `[GPIO]` and
 `[SEG7]` changes, and the `exit()` code. Plus-args: `+uart_in=TEXT`,
 `+uart_file=raw.bin` (e.g. `flash_uart.py --emit`), `+gpio_in=HEX`,
 `+gpio_toggle_mask=HEX +gpio_toggle_period=N` (buttons), `+stop_after=N`,
-`+heartbeat=N`, `+dmem=app.dmem.hex`. Verilator (default when installed,
+`+heartbeat=N`, `+dmem=app.dmem.hex`, `+adxl_wave=file.hex`, `+ina_active_ua=N
++ina_sleep_ua=N +ina_conv=N` (sensor models on GPIO16/17), `+pmu_report`. `NRV_ASIC=1`
+builds the SoC with ICG clock gates. Verilator (default when installed,
 ~1 M cycles/s) or Icarus (`SIM=iverilog`, ~20 k cycles/s). The firmware is read at
 run time, so the simulator is compiled once per RTL change.
 

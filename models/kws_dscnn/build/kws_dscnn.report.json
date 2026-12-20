@@ -16,6 +16,8 @@
     64
    ],
    "wbits": 8,
+   "bitplane": false,
+   "macs": 320000,
    "offset": 0
   },
   {
@@ -28,6 +30,8 @@
     64
    ],
    "wbits": 8,
+   "bitplane": false,
+   "macs": 72000,
    "offset": 8000
   },
   {
@@ -40,6 +44,8 @@
     64
    ],
    "wbits": 8,
+   "bitplane": false,
+   "macs": 512000,
    "offset": 0
   },
   {
@@ -52,6 +58,8 @@
     64
    ],
    "wbits": 8,
+   "bitplane": false,
+   "macs": 72000,
    "offset": 8000
   },
   {
@@ -64,6 +72,8 @@
     64
    ],
    "wbits": 8,
+   "bitplane": false,
+   "macs": 512000,
    "offset": 0
   },
   {
@@ -76,6 +86,8 @@
     64
    ],
    "wbits": 8,
+   "bitplane": false,
+   "macs": 72000,
    "offset": 8000
   },
   {
@@ -88,6 +100,8 @@
     64
    ],
    "wbits": 8,
+   "bitplane": false,
+   "macs": 512000,
    "offset": 0
   },
   {
@@ -100,6 +114,8 @@
     64
    ],
    "wbits": 8,
+   "bitplane": false,
+   "macs": 72000,
    "offset": 8000
   },
   {
@@ -112,6 +128,8 @@
     64
    ],
    "wbits": 8,
+   "bitplane": false,
+   "macs": 512000,
    "offset": 0
   },
   {
@@ -124,6 +142,8 @@
     64
    ],
    "wbits": null,
+   "bitplane": false,
+   "macs": 0,
    "offset": 8000
   },
   {
@@ -136,9 +156,12 @@
     12
    ],
    "wbits": 8,
+   "bitplane": false,
+   "macs": 768,
    "offset": 0
   }
  ],
+ "cascade": null,
  "tiling": [
   {
    "name": "/conv/Conv",

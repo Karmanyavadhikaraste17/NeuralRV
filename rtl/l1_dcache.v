@@ -54,6 +54,7 @@ module l1_dcache #(
     output wire        cpu_hit,    // High when request hits in cache
     output wire        cpu_miss,   // High when cacheable load request misses
     output wire        cpu_done,   // Memory transaction completion handshake to un-stall CPU
+    output wire        idle,       // FSM in IDLE (used by the core's WFI clock gate, Dec 2026)
 
     // =========================================================================
     // AXI4 Master Interface (Read/Write Memory & MMIO Bus Access)
@@ -170,6 +171,7 @@ module l1_dcache #(
 
     assign cpu_hit  = (cpu_re || cpu_we) && cache_hit;
     assign cpu_miss = (cpu_re) && !cache_hit;
+    assign idle     = (state == IDLE);
 
     wire evict_way = lru[cpu_set];
     reg  refill_way;                 // way chosen at miss time

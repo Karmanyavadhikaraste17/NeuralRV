@@ -30,3 +30,93 @@ de2_115.menu.libc.newlib=newlib-nano (xPack riscv-none-elf-gcc)
 de2_115.menu.libc.newlib.build.libc_specs=--specs=nano.specs
 de2_115.menu.libc.picolibc=picolibc
 de2_115.menu.libc.picolibc.build.libc_specs=--specs=picolibc.specs -DPICOLIBC_INTEGER_PRINTF_SCANF
+
+# =============================================================================
+# NeuralRV on VexRiscv + LiteX (nrv_soc: litex/nrv_soc.py). Generated core: arduino/sync_litex.py
+# The sketch is linked into LiteX main_ram and started by the LiteX BIOS. Upload = LiteX
+# serial boot: litex_term <port> --kernel <sketch>.bin, then reset the board.
+# Same Arduino API; the LiteX board headers live in variants/litex_<board>/.
+# =============================================================================
+litex_de2_115.name=NeuralRV LiteX (DE2-115)
+litex_de2_115.build.core=neuralrv_litex
+litex_de2_115.build.variant=litex_de2_115
+litex_de2_115.build.board=NEURALRV_LITEX_DE2_115
+litex_de2_115.build.mcu=rv32im_zicsr
+litex_de2_115.upload.maximum_size=1048576
+litex_de2_115.upload.maximum_data_size=1048576
+litex_de2_115.upload.tool=litex_term
+litex_de2_115.upload.protocol=serial
+litex_de2_115.compiler.sdk.includes="-I{build.core.path}/sdk/include" "-I{build.variant.path}" "-I{build.core.path}/sdk/include_common"
+litex_de2_115.compiler.defines=-DNRV_TARGET_LITEX=1 -DARDUINO={runtime.ide.version} -DARDUINO_{build.board} -DARDUINO_ARCH_{build.arch}
+litex_de2_115.compiler.ldflags={compiler.arch} {build.libc_specs} -nostartfiles -nostdlib++ -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,-u,_start "-L{build.variant.path}" "-T{build.core.path}/sdk/ld/litex.ld"
+litex_de2_115.recipe.c.combine.pattern="{compiler.path}{compiler.cpp.cmd}" {compiler.ldflags} {compiler.c.elf.extra_flags} -o "{build.path}/{build.project_name}.elf" {object_files} -Wl,--start-group "{archive_file_path}" -lc -lm -lgcc -Wl,--end-group
+litex_de2_115.recipe.objcopy.hex.pattern="{compiler.path}{compiler.prefix}objcopy" -O binary "{build.path}/{build.project_name}.elf" "{build.path}/{build.project_name}.bin"
+litex_de2_115.recipe.output.tmp_file={build.project_name}.bin
+litex_de2_115.recipe.output.save_file={build.project_name}.{build.variant}.bin
+litex_de2_115.recipe.size.regex=^(?:\.text|\.rodata|\.data|\.init_array)\s+([0-9]+).*
+litex_de2_115.recipe.size.regex.data=^(?:\.data|\.bss|\.tbss_space)\s+([0-9]+).*
+litex_de2_115.tools.litex_term.cmd=litex_term
+litex_de2_115.tools.litex_term.upload.params.verbose=
+litex_de2_115.tools.litex_term.upload.params.quiet=
+litex_de2_115.tools.litex_term.upload.pattern="{cmd}" "{serial.port}" --speed 115200 --kernel "{build.path}/{build.project_name}.bin"
+litex_de2_115.menu.libc.picolibc=picolibc
+litex_de2_115.menu.libc.picolibc.build.libc_specs=--specs=picolibc.specs -DPICOLIBC_INTEGER_PRINTF_SCANF
+litex_de2_115.menu.libc.newlib=newlib-nano (xPack riscv-none-elf-gcc)
+litex_de2_115.menu.libc.newlib.build.libc_specs=--specs=nano.specs
+
+
+litex_arty.name=NeuralRV LiteX (Arty A7)
+litex_arty.build.core=neuralrv_litex
+litex_arty.build.variant=litex_arty
+litex_arty.build.board=NEURALRV_LITEX_ARTY
+litex_arty.build.mcu=rv32im_zicsr
+litex_arty.upload.maximum_size=1048576
+litex_arty.upload.maximum_data_size=1048576
+litex_arty.upload.tool=litex_term
+litex_arty.upload.protocol=serial
+litex_arty.compiler.sdk.includes="-I{build.core.path}/sdk/include" "-I{build.variant.path}" "-I{build.core.path}/sdk/include_common"
+litex_arty.compiler.defines=-DNRV_TARGET_LITEX=1 -DARDUINO={runtime.ide.version} -DARDUINO_{build.board} -DARDUINO_ARCH_{build.arch}
+litex_arty.compiler.ldflags={compiler.arch} {build.libc_specs} -nostartfiles -nostdlib++ -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,-u,_start "-L{build.variant.path}" "-T{build.core.path}/sdk/ld/litex.ld"
+litex_arty.recipe.c.combine.pattern="{compiler.path}{compiler.cpp.cmd}" {compiler.ldflags} {compiler.c.elf.extra_flags} -o "{build.path}/{build.project_name}.elf" {object_files} -Wl,--start-group "{archive_file_path}" -lc -lm -lgcc -Wl,--end-group
+litex_arty.recipe.objcopy.hex.pattern="{compiler.path}{compiler.prefix}objcopy" -O binary "{build.path}/{build.project_name}.elf" "{build.path}/{build.project_name}.bin"
+litex_arty.recipe.output.tmp_file={build.project_name}.bin
+litex_arty.recipe.output.save_file={build.project_name}.{build.variant}.bin
+litex_arty.recipe.size.regex=^(?:\.text|\.rodata|\.data|\.init_array)\s+([0-9]+).*
+litex_arty.recipe.size.regex.data=^(?:\.data|\.bss|\.tbss_space)\s+([0-9]+).*
+litex_arty.tools.litex_term.cmd=litex_term
+litex_arty.tools.litex_term.upload.params.verbose=
+litex_arty.tools.litex_term.upload.params.quiet=
+litex_arty.tools.litex_term.upload.pattern="{cmd}" "{serial.port}" --speed 115200 --kernel "{build.path}/{build.project_name}.bin"
+litex_arty.menu.libc.picolibc=picolibc
+litex_arty.menu.libc.picolibc.build.libc_specs=--specs=picolibc.specs -DPICOLIBC_INTEGER_PRINTF_SCANF
+litex_arty.menu.libc.newlib=newlib-nano (xPack riscv-none-elf-gcc)
+litex_arty.menu.libc.newlib.build.libc_specs=--specs=nano.specs
+
+
+litex_sim.name=NeuralRV LiteX (litex_sim, Verilator)
+litex_sim.build.core=neuralrv_litex
+litex_sim.build.variant=litex_sim
+litex_sim.build.board=NEURALRV_LITEX_SIM
+litex_sim.build.mcu=rv32im_zicsr
+litex_sim.upload.maximum_size=1048576
+litex_sim.upload.maximum_data_size=1048576
+litex_sim.upload.tool=litex_term
+litex_sim.upload.protocol=serial
+litex_sim.compiler.sdk.includes="-I{build.core.path}/sdk/include" "-I{build.variant.path}" "-I{build.core.path}/sdk/include_common"
+litex_sim.compiler.defines=-DNRV_TARGET_LITEX=1 -DARDUINO={runtime.ide.version} -DARDUINO_{build.board} -DARDUINO_ARCH_{build.arch}
+litex_sim.compiler.ldflags={compiler.arch} {build.libc_specs} -nostartfiles -nostdlib++ -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,-u,_start "-L{build.variant.path}" "-T{build.core.path}/sdk/ld/litex.ld"
+litex_sim.recipe.c.combine.pattern="{compiler.path}{compiler.cpp.cmd}" {compiler.ldflags} {compiler.c.elf.extra_flags} -o "{build.path}/{build.project_name}.elf" {object_files} -Wl,--start-group "{archive_file_path}" -lc -lm -lgcc -Wl,--end-group
+litex_sim.recipe.objcopy.hex.pattern="{compiler.path}{compiler.prefix}objcopy" -O binary "{build.path}/{build.project_name}.elf" "{build.path}/{build.project_name}.bin"
+litex_sim.recipe.output.tmp_file={build.project_name}.bin
+litex_sim.recipe.output.save_file={build.project_name}.{build.variant}.bin
+litex_sim.recipe.size.regex=^(?:\.text|\.rodata|\.data|\.init_array)\s+([0-9]+).*
+litex_sim.recipe.size.regex.data=^(?:\.data|\.bss|\.tbss_space)\s+([0-9]+).*
+litex_sim.tools.litex_term.cmd=litex_term
+litex_sim.tools.litex_term.upload.params.verbose=
+litex_sim.tools.litex_term.upload.params.quiet=
+litex_sim.tools.litex_term.upload.pattern="{cmd}" "{serial.port}" --speed 115200 --kernel "{build.path}/{build.project_name}.bin"
+litex_sim.menu.libc.picolibc=picolibc
+litex_sim.menu.libc.picolibc.build.libc_specs=--specs=picolibc.specs -DPICOLIBC_INTEGER_PRINTF_SCANF
+litex_sim.menu.libc.newlib=newlib-nano (xPack riscv-none-elf-gcc)
+litex_sim.menu.libc.newlib.build.libc_specs=--specs=nano.specs
+

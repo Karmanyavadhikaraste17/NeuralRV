@@ -100,3 +100,22 @@ Closed from section D: NPU irq connection (E3), cache flip-flops (E6), byte
 strobes on the simple peripherals (E4). Still open: branch-predictor tables in
 flip-flops (predictor is disabled by default), no bus-error/misaligned trap,
 legacy NPU and DMA need full-word writes, no coherence.
+
+## F. Wave 3 (19-20 Dec 2026): low power, sensors, first Quartus compile
+
+| # | File(s) | Change | Proof |
+|---|---|---|---|
+| F1 | `cpu_core_pipeline.v`, `csr.v`, `l1_icache.v`, `l1_dcache.v` | **WFI implemented** (was decoded as a NOP). WFI in EX with no enabled interrupt pending holds IF/ID and injects bubbles; `sleep_q` (free clock) is set when it retires and cleared by `wake_pending = |(mip & mie)` (new CSR output, ignores `mstatus.MIE` as the spec requires). When MEM/WB, both caches (new `idle` outputs), mul/div and EX are empty the core clock enable drops: FPGA = the stall itself (no gated clock), `` `NRV_ASIC `` = latch-based ICG on `gclk`. Precise wake: the held instruction (WFI+4) enters EX and the interrupt is taken there (mepc = WFI+4); an interrupt already pending with MIE=1 is taken on WFI itself (mepc = WFI, standard). `mcycle`/`minstret` moved to the free-running clock. New ports `halt_req`, `sleeping`, `clk_gated`. | `sdk/examples/pmu_wfi_selftest` T2-T5, T9 (FPGA and `NRV_ASIC` builds: identical cycle counts, ICG suppressed 44,790 edges) |
+| F2 | `axi4_pmu_slave.v` (new), `nrv_clk_gate.v` (new), `soc_top_pipeline.v`, `axi4_interconnect.v` (regenerated, 15 slaves), `scripts/gen_axi4_interconnect.py` | **Power-management unit** at 0x8000_5000 (S14, was DECERR): clock enables for NPU / DMA / SEG7 (`nrv_clk_gate`: ICG under `NRV_ASIC`, pass-through on FPGA) and CPU1 (`halt_req`), duty-cycle counters (sleep/active 64-bit, wake-ups, gated cycles, per-block clock-on cycles), ENERGY_LEVEL / POLICY / MARK. Auto-wake: any AXI activity towards a gated block re-enables it for 16 cycles (no bus hang). | `pmu_wfi_selftest` T1, T6-T8 |
+| F3 | `fpga_top_pipeline.v` | Optional `` `NRV_BOARD_I2C `` ports `i2c_scl`/`i2c_sda` (open-drain from GPIO16/17, read back on GPIO.IN) for the ADXL345 / INA226 bus; pins in the .qsf (commented, verify against the DE2-115 manual). | Icarus + Verilator lint with the macro |
+| F4 | `sdk/startup/crt0.S` (SDK) | Parked harts execute `wfi` in a loop (mie = 0: sleeps forever, clock-gated). | PMU.STATUS shows CPU1 sleeping + gated |
+| F5 | `sim/models/*.v` (new), `sdk/sim/tb_sdk.v` | Behavioural I2C slave engine + INA226 (current from CPU0 sleep state, datasheet conversions) + ADXL345 (streams a waveform file) models on GPIO16/17; MISO loopback for soft SPI; `+pmu_report` low-power summary; `NRV_ASIC=1` simulator build. | `sensors_selftest`, `always_on_vibration` |
+| F6 | `data_mem.v`, `synth/NeuralRV_DE2_115.qsf` | **Block-RAM inference on Quartus** (found by the first real compile: 262 kbit DMEM became flip-flops, 286,003 FFs / 527,079 LEs, no fit). Under `` `define NEURALRV_QUARTUS_BRAM `` (set in the .qsf) DMEM is four 8-bit lanes `mem_lane0..3`, each a plain write-enable + synchronous-read RAM, initialised from `<INIT_HEX>.lane0..3`. Simulation path unchanged. | `tb_soc_top_quartus_bram` (regression, same smoke test and cycle counts); measured fit 15,186 LEs / 115 M9K |
+| F7 | `npu_local_ram.v` | The read was `if (ena) if (we) write else dout <= ram[addr]` (read enable folded into the output register), which Quartus did not map to M9K. Now: unconditional synchronous read + external `rd_*`/`hold_*` registers that keep the last read value: cycle-identical outputs (16x16 GEMV still 4,425 cycles, verified against the old module). | `tb_ram_test`, `tb_axi4_npu_double_buffer`, `tb_soc_top_pipeline` |
+| F8 | `scripts/elf2hex.py`, `scripts/build_sim_fw.sh`, `sdk/tools/flash_jtag.py` | `--lanes` writes the DMEM lane files; `flash_jtag.py` writes them next to FIRMWARE_HEX and updates the 8-bit-wide `data_mem` `.hdl.mif` files per byte lane (lane from the RAM name or by matching the old contents; IMEM MIFs stay 32-bit). | `scripts/test_tools.py` |
+
+Not edited (engineer A's area), reported: `rtl/npu_v2/nrv_sram_bw.v` uses the same
+"wide array + byte-slice writes in a loop" style as the old `data_mem.v`, but as a simple
+dual-port RAM, which Quartus supports with byte enables; run 3 shows +6 M9K, so WMEM/XMEM
+most likely inferred - confirm in the fitter RAM summary. `nrv_vmm_axil` per-channel tables
+keep a reset and become flip-flops; `MAXOUT = 2N` is recommended for FPGA builds.

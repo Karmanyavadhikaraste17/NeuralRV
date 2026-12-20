@@ -9,6 +9,12 @@
 //                across activations, auto-incrementing pointer), bit-exact
 //                requantization, the confidence/energy-budget unit and
 //                activity counters. Opcode table: rtl/npu_v2/README.md.
+//                v2.1 bit-plane support (CONTRACTS.md s.5): MAC4_W4 / MAC4_BUF
+//                with the S16 flag scale both nibble-channel products by 16
+//                (hi plane); a later plain W4 MAC without clear adds the lo
+//                plane on top of the kept partial sums (acc = 16*hi + lo, the
+//                exact INT8 dot product). CSR 13/14/15: energy level, SKIP
+//                pre-check and EXIT/ESCALATE/ACCEPT policy decision.
 // Handshake:     cmd_ready = !busy (one command in flight). A command is
 //                accepted on cmd_valid & cmd_ready; its response is held on
 //                rsp_valid until rsp_ready. Most ops respond 1 cycle after
@@ -51,6 +57,8 @@ module nrv_vmm_cfu #(
     reg [31:0] wbuf [0:WBUF_DEPTH-1];
     reg [WBUF_AW-1:0] wptr;
     reg [31:0] k_macs, k_gz, k_cyc, k_ms, k_cmds, k_dec, k_esc;
+    reg [31:0] k_mhi, k_bexit, k_besc, k_bacc, k_bskip;
+    reg [15:0] e_lvl, e_skip;
     reg        last_w4;
 
     // ---------------------------------------------------------------- stage 1
@@ -58,7 +66,7 @@ module nrv_vmm_cfu #(
     reg [2:0]  s1_f3;
     reg [6:0]  s1_f7;
     reg [31:0] s1_in0, s1_in1, s1_wrd;
-    reg        s1_w4, s1_clr, s1_mac;
+    reg        s1_w4, s1_clr, s1_mac, s1_s16;
     reg signed [8:0] xa [0:3];      // operand-isolation registers
     reg [7:0]  wa [0:3];
     reg [3:0]  act;
@@ -73,6 +81,7 @@ module nrv_vmm_cfu #(
     // operands at accept
     wire        is_mac  = (f3 == F_MAC4) || (f3 == F_MAC4W4) || (f3 == F_MACBUF);
     wire        mac_w4  = (f3 == F_MAC4W4) || ((f3 == F_MACBUF) && f7[1]);
+    wire        mac_s16 = ((f3 == F_MAC4W4) && f7[1]) || ((f3 == F_MACBUF) && f7[1] && f7[2]);
     wire [31:0] wsrc    = (f3 == F_MACBUF) ? wbuf[wptr] : cmd_payload_inputs_1;
     wire [3:0]  go;
     genvar j;
@@ -115,8 +124,18 @@ module nrv_vmm_cfu #(
     wire [2:0]  nact = {2'b0, act[0]} + {2'b0, act[1]} + {2'b0, act[2]} + {2'b0, act[3]};
     wire [31:0] acc0_base = s1_clr ? 32'd0 : acc0;
     wire [31:0] acc1_base = (s1_clr & s1_w4) ? 32'd0 : acc1;
-    wire [31:0] acc0_new  = acc0_base + (s1_w4 ? slo32 : dot8);
-    wire [31:0] acc1_new  = acc1_base + shi32;
+    wire [31:0] lo_add    = s1_s16 ? (slo32 <<< 4) : slo32;
+    wire [31:0] hi_add    = s1_s16 ? (shi32 <<< 4) : shi32;
+    wire [31:0] acc0_new  = acc0_base + (s1_w4 ? lo_add : dot8);
+    wire [31:0] acc1_new  = acc1_base + hi_add;
+    wire [31:0] cf_thr, cf_bud, cf_min, cf_cost, cf_margin, cf_t1, cf_t2;
+    wire        cf_dv, cf_exit, cf_esc;
+    // bit-plane policy (CSR 14 / 15)
+    wire        bp_skip   = (e_lvl < e_skip);
+    wire [1:0]  bp_code   = s1_in0[0] ? 2'd1 :                               // force escalate
+                            cf_exit   ? 2'd0 :                               // EXIT
+                            (s1_in0[1] && ({16'd0, e_lvl} >= cf_min)) ? 2'd1 // ESCALATE
+                                      : 2'd2;                                // ACCEPT_CHEAP
 
     // ---------------------------------------------------------------- requant
     wire       rq_ov;
@@ -131,8 +150,6 @@ module nrv_vmm_cfu #(
     // ---------------------------------------------------------------- confidence
     wire        fire = s1_valid & rsp_valid & rsp_ready;
     wire        cf_cfg = fire && s1_f3 == F_CSR && s1_f7 == 7'd8;
-    wire [31:0] cf_thr, cf_bud, cf_min, cf_cost, cf_margin, cf_t1, cf_t2;
-    wire        cf_dv, cf_exit, cf_esc;
     wire [15:0] cf_idx;
     nrv_confidence u_conf (
         .clk(clk), .rst_n(rst_n), .cfg_we(cf_cfg), .cfg_addr(s1_in0[1:0]), .cfg_wdata(s1_in1),
@@ -149,14 +166,19 @@ module nrv_vmm_cfu #(
     // ---------------------------------------------------------------- response mux
     reg [31:0] cnt_sel;
     always @* begin
-        case (s1_in0[2:0])
-            3'd0: cnt_sel = k_macs;
-            3'd1: cnt_sel = k_gz;
-            3'd2: cnt_sel = k_cyc;
-            3'd3: cnt_sel = k_ms;
-            3'd4: cnt_sel = k_cmds;
-            3'd5: cnt_sel = k_dec;
-            3'd6: cnt_sel = k_esc;
+        case (s1_in0[3:0])
+            4'd0: cnt_sel = k_macs;
+            4'd1: cnt_sel = k_gz;
+            4'd2: cnt_sel = k_cyc;
+            4'd3: cnt_sel = k_ms;
+            4'd4: cnt_sel = k_cmds;
+            4'd5: cnt_sel = k_dec;
+            4'd6: cnt_sel = k_esc;
+            4'd7: cnt_sel = k_mhi;
+            4'd8: cnt_sel = k_bexit;
+            4'd9: cnt_sel = k_besc;
+            4'd10: cnt_sel = k_bacc;
+            4'd11: cnt_sel = k_bskip;
             default: cnt_sel = 32'd0;
         endcase
     end
@@ -185,6 +207,9 @@ module nrv_vmm_cfu #(
                     7'd9: rsp_payload_outputs_0 = pol_sel;
                     7'd11: rsp_payload_outputs_0 = {cf_t1};
                     7'd12: rsp_payload_outputs_0 = {cf_t2};
+                    7'd13: rsp_payload_outputs_0 = {e_skip, e_lvl};
+                    7'd14: rsp_payload_outputs_0 = {31'd0, bp_skip};
+                    7'd15: rsp_payload_outputs_0 = {30'd0, bp_code};
                     default: rsp_payload_outputs_0 = 32'd0;
                 endcase
             end
@@ -193,7 +218,7 @@ module nrv_vmm_cfu #(
                 if (s1_f7 == 7'd1)      rsp_payload_outputs_0 = cf_margin;
                 else if (s1_f7 == 7'd2) rsp_payload_outputs_0 = {cf_exit, cf_esc, 14'd0, cf_idx};
             end
-            F_ID:    rsp_payload_outputs_0 = CFU_ID;
+            F_ID:    rsp_payload_outputs_0 = (s1_f7 == 7'd1) ? 32'h2100_0001 : CFU_ID;   // 1: version/features
             default: rsp_payload_outputs_0 = 32'd0;
         endcase
     end
@@ -203,7 +228,9 @@ module nrv_vmm_cfu #(
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             s1_valid <= 1'b0; s1_f3 <= 3'd0; s1_f7 <= 7'd0; s1_in0 <= 32'd0; s1_in1 <= 32'd0;
-            s1_wrd <= 32'd0; s1_w4 <= 1'b0; s1_clr <= 1'b0; s1_mac <= 1'b0;
+            s1_wrd <= 32'd0; s1_w4 <= 1'b0; s1_clr <= 1'b0; s1_mac <= 1'b0; s1_s16 <= 1'b0;
+            k_mhi <= 32'd0; k_bexit <= 32'd0; k_besc <= 32'd0; k_bacc <= 32'd0; k_bskip <= 32'd0;
+            e_lvl <= 16'd0; e_skip <= 16'd0;
             rq_done <= 1'b0; cf_done <= 1'b0; rq_res <= 8'd0;
             acc0 <= 32'd0; acc1 <= 32'd0; x_zp <= 8'd0; y_zp <= 8'd0; a_min <= 8'h80; a_max <= 8'h7F;
             m0 <= 32'h4000_0000; shift <= 6'd0; zs_en <= 1'b1; wptr <= {WBUF_AW{1'b0}};
@@ -223,6 +250,7 @@ module nrv_vmm_cfu #(
                 s1_in0 <= cmd_payload_inputs_0; s1_in1 <= cmd_payload_inputs_1;
                 s1_wrd <= wbuf[cmd_payload_inputs_0[WBUF_AW-1:0]];
                 s1_w4  <= mac_w4;
+                s1_s16 <= mac_s16;
                 s1_clr <= f7[0];
                 s1_mac <= is_mac;
                 rq_done <= 1'b0; cf_done <= 1'b0;
@@ -236,6 +264,7 @@ module nrv_vmm_cfu #(
                     if (s1_w4) acc1 <= acc1_new;
                     k_macs <= k_macs + {29'd0, nact};
                     k_gz   <= k_gz + {29'd0, 3'd4 - nact};
+                    if (s1_s16) k_mhi <= k_mhi + {29'd0, nact};
                     last_w4 <= s1_w4;
                     if (s1_w4 != last_w4) k_ms <= k_ms + 32'd1;
                 end
@@ -249,8 +278,17 @@ module nrv_vmm_cfu #(
                         7'd7: begin
                             k_macs <= 32'd0; k_gz <= 32'd0; k_cyc <= 32'd0; k_ms <= 32'd0;
                             k_cmds <= 32'd0; k_dec <= 32'd0; k_esc <= 32'd0;
+                            k_mhi <= 32'd0; k_bexit <= 32'd0; k_besc <= 32'd0; k_bacc <= 32'd0;
+                            k_bskip <= 32'd0;
                         end
                         7'd10: zs_en <= s1_in0[0];
+                        7'd13: begin e_lvl <= s1_in0[15:0]; e_skip <= s1_in1[15:0]; end
+                        7'd14: if (bp_skip) k_bskip <= k_bskip + 32'd1;
+                        7'd15: begin
+                            if (bp_code == 2'd0) k_bexit <= k_bexit + 32'd1;
+                            if (bp_code == 2'd1) k_besc  <= k_besc + 32'd1;
+                            if (bp_code == 2'd2) k_bacc  <= k_bacc + 32'd1;
+                        end
                         default: ;
                     endcase
                 end

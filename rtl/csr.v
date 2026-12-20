@@ -63,7 +63,8 @@ module csr #(
     // -------------------------------------------------------------------------
     output wire        trap_take,    // Forces pipeline flush and redirection to mtvec
     output wire        mret_take,    // Forces pipeline flush and redirection to mepc
-    output wire [31:0] trap_target   // Redirection target address (mtvec or mepc)
+    output wire [31:0] trap_target,  // Redirection target address (mtvec or mepc)
+    output wire        wake_pending  // |(mip & mie): WFI wake-up condition (ignores mstatus.MIE, Dec 2026)
 );
 
     // -------------------------------------------------------------------------
@@ -98,6 +99,9 @@ module csr #(
     // bubble (stale PC -> an instruction was replayed) or a stalled load/store/
     // mul-div (it completed AND was replayed after mret). mip still shows the raw lines.
     wire any_interrupt = mstatus_mie & (meip | mtip) & irq_window;
+    // WFI (Dec 2026): the hart wakes when an enabled interrupt is pending, even
+    // with mstatus.MIE = 0 (privileged spec 3.3.3); the trap itself still needs MIE.
+    assign wake_pending = meip | mtip;
 
     // Trap assertion and target address formulation
     assign trap_take   = any_interrupt | is_exception;

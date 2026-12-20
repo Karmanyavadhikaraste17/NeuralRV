@@ -21,7 +21,7 @@ disagree, this file and the RTL win.
 | S3 | `0x8000_2000` | `0x8000_2FFF` | 4 KB | Timer (`mtime`/`mtimecmp`) | Working |
 | S4 | `0x8000_3000` | `0x8000_3FFF` | 4 KB | NPU: 2 KB ping-pong SRAM + control | Working (rewritten Dec 2026) |
 | S5 | `0x8000_4000` | `0x8000_4FFF` | 4 KB | 8-digit 7-segment driver | Working (sim) |
-| -- | `0x8000_5000` | `0x8000_5FFF` | | reserved | DECERR |
+| S14 | `0x8000_5000` | `0x8000_5FFF` | 4 KB | Power-management unit (`axi4_pmu_slave`) | Working (**new**, Dec 2026, sim) |
 | S13 | `0x8000_6000` | `0x8000_6FFF` | 4 KB | DMA configuration registers | Working (**new**: this port used to be tied off, so `soc.h DMA_*` hit nothing) |
 | S8 | `0x9000_0000` | `0x9FFF_FFFF` | 256 MB | "L2 cache MESI" | **STUB**: completes handshakes, reads return `0xDEADBEEF` |
 | S9 | `0xA000_0000` | `0xA000_0FFF` | 4 KB | SD/MMC | **STUB** (`0xDEADBEEF`) |
@@ -152,6 +152,29 @@ MMIO about 270 CPU cycles per 4x4 tile (see `docs/TIMING_REPORT.md` §4).
 (7 bits per byte), 0x0C raw 7..4, 0x10 MODE (0 = hex, 1 = raw), 0x14 digit
 enable mask (reset 0xFF). Outputs are active-low (DE2-115).
 
+### PMU (S14, `0x8000_5000`) - `rtl/axi4_pmu_slave.v` (Dec 2026)
+| Off | Name | Access | Notes |
+|---|---|---|---|
+| 0x00 | ID | RO | `0x504D5531` ("PMU1") |
+| 0x04 | CLK_EN | RW | reset 0xF. b0 NPU, b1 DMA, b2 SEG7 clock enable, b3 CPU1 (0 = hart 1 halted: pipeline stall + core clock gate) |
+| 0x08 | STATUS | RO | b0 CPU0 in WFI, b1 CPU1 sleeping/halted, b2 CPU0 core clock gated, b3 CPU1 gated, b[11:8] effective clock enables NPU/DMA/SEG7/CPU1 |
+| 0x0C | CTRL | RW | b0 CNT_EN (reset 1); write b1 = 1 clears every counter |
+| 0x10 / 0x14 | SLEEP_LO / HI | RO | CPU0 cycles in WFI sleep (reading LO latches HI) |
+| 0x18 / 0x1C | ACTIVE_LO / HI | RO | CPU0 cycles not sleeping (reading LO latches HI) |
+| 0x20 | WAKEUPS | RO | CPU0 sleep -> run transitions |
+| 0x24 | GATED_CYC | RO | CPU0 cycles with the core clock enable low (drained part of the sleep) |
+| 0x28 | ENERGY_LEVEL | RW | firmware-fed energy state, convention 0..100 %, reset 100 |
+| 0x2C | POLICY | RW | b[7:0] MIN_LEVEL (escalate if level >= MIN), b[15:8] SKIP_LEVEL (skip below); reset 0x0A1E |
+| 0x30 / 0x34 / 0x38 / 0x3C | NPU / DMA / SEG7 / CPU1 _ON_CYC | RO | cycles each block's clock was enabled |
+| 0x40 | MARK | RW | firmware phase marker (no hardware effect) |
+
+Clock gates (`rtl/nrv_clk_gate.v`): with `` `define NRV_ASIC `` a latch + AND ICG per block;
+in the FPGA build the clock is **not** gated (gated clocks in the fabric are unsafe) and the
+NPU/DMA/SEG7 bits only drive the accounting - the CPU1 bit is a real clock enable (pipeline
+stall). A bus access to a gated block (AW/W/AR valid or a pending B/R response; for the DMA
+also its master channels and `npu.start`) re-enables its clock for 16 cycles, so a forgotten
+enable never hangs the bus. Never gate a block while it computes.
+
 ### DMA (S13, `0x8000_6000`) - `rtl/axi4_dma.v`
 | Off | Name | Notes |
 |---|---|---|
@@ -176,7 +199,11 @@ waits on.
 `mcycle/cycle 0xB00/0xC00`, `mcycleh/cycleh 0xB80/0xC80`,
 `minstret/instret 0xB02/0xC02`, `minstreth/instreth 0xB82/0xC82`,
 `time/timeh 0xC01/0xC81` (alias of cycle), `mhartid 0xF14` (RO).
-Counters are read-only (writes ignored). Interrupt sources: MEIP = interrupt
+Counters are read-only (writes ignored). **WFI** (`0x10500073`, Dec 2026): stops fetch,
+injects bubbles and, once MEM/WB, the caches and mul/div are idle, drops the core clock
+enable (FPGA: the stall is the clock enable; `NRV_ASIC`: ICG on the core clock). The hart
+wakes when `mip & mie != 0` (also with `mstatus.MIE = 0`); the interrupt, if taken, saves
+mepc = WFI + 4. `mcycle` keeps counting during sleep. Interrupt sources: MEIP = interrupt
 block at TIMER+0x100 (UART RX, NPU done, DMA done), MTIP = timer. Interrupts
 are precise (taken only when EX holds a valid, non-stalled instruction; mepc =
 that instruction). Synchronous exceptions: ecall (mcause 11) and illegal

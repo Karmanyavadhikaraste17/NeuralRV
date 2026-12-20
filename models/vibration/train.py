@@ -239,7 +239,7 @@ def write_md(r):
     L.append("Why accuracy is ~73 %: the generator deliberately includes weak faults (ball-fault impacts scaled x0.6, severity down to 0.25) under noise up to sigma 0.45, so many ball/normal windows are probably hard to separate for any model (not verified with a larger model) (see the confusion matrix: normal<->ball dominates). Published 1D-CNNs reach ~99 % on real CWRU, so this number does not show the model's ceiling; it is a harder, controllable benchmark for studying early exit.\n")
     L.append("Caveat: synthetic data has a controllable difficulty mix; the exit fraction on real CWRU/field data "
              "will differ. Re-run with `--data cwru` before quoting numbers in a paper.\n")
-    with open(os.path.join(HERE, "RESULTS.md"), "w") as f:
+    with open(os.path.join(HERE, "RESULTS_synthetic.md"), "w") as f:
         f.write("\n".join(L))
 
 

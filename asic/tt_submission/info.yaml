@@ -1,0 +1,62 @@
+# Tiny Tapeout project information (ttsky-verilog-template, yaml_version 6)
+project:
+  title:        "NeuralRV adaptive INT8 VMM with bit-plane escalation"
+  author:       "FILL IN"      # your name
+  discord:      ""             # optional
+  description:  "4x4 INT8 VMM: W8A8/W4A8, bit-plane cheap pass + partial-sum-reuse escalation (exact W8A8), confidence/energy policy, zero-skip, clock gating, BENCH energy mode"
+  language:     "Verilog"
+  clock_hz:     50000000
+
+  # How many tiles your design occupies? 8x2 = 1378.16 x 225.76 um on sky130A
+  tiles: "8x2"
+
+  # Your top module name must start with "tt_um_". Make it unique by including your github username:
+  top_module:  "tt_um_neuralrv_vmm"     # rename to tt_um_<github user>_neuralrv before submitting (also in src/ and test/tb.v)
+
+  # List your project's source files here.
+  # Source files must be in ./src and you must list each source file separately, one per line.
+  # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
+  source_files:
+    - "tt_um_neuralrv_vmm.v"
+    - "nrv_vmm_core.v"
+    - "nrv_vmm_row.v"
+    - "nrv_icg.v"
+    - "nrv_requant_mc.v"
+    - "nrv_requant.v"
+    - "nrv_confidence.v"
+
+# The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
+# This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
+pinout:
+  # Inputs
+  ui[0]: "D0 command/payload byte"
+  ui[1]: "D1"
+  ui[2]: "D2"
+  ui[3]: "D3"
+  ui[4]: "D4"
+  ui[5]: "D5"
+  ui[6]: "D6"
+  ui[7]: "D7"
+
+  # Outputs
+  uo[0]: "Q0 read byte at RA"
+  uo[1]: "Q1"
+  uo[2]: "Q2"
+  uo[3]: "Q3"
+  uo[4]: "Q4"
+  uo[5]: "Q5"
+  uo[6]: "Q6"
+  uo[7]: "Q7"
+
+  # Bidirectional pins
+  uio[0]: "WR strobe (in)"
+  uio[1]: "RD strobe (in)"
+  uio[2]: "ELVL0 energy level bit 0 (in)"
+  uio[3]: "ELVL1 energy level bit 1 (in)"
+  uio[4]: "BUSY (out)"
+  uio[5]: "DONE (out)"
+  uio[6]: "EXIT (out)"
+  uio[7]: "ESCALATE (out)"
+
+# Do not change!
+yaml_version: 6

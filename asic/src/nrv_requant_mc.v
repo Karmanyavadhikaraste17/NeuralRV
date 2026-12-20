@@ -14,10 +14,16 @@
 //                and the truncate-toward-zero correction of the reference
 //                ((ab + nudge + (neg ? 2^31-1 : 0)) >>> 31) fold into the single
 //                constant (ab + 2^30) >>> 31 for both signs.
-//                Latency 8 cycles, one value in flight (in_ready handshake).
+//                Latency 9 cycles, one value in flight (in_ready handshake).
+//                v2.1: the 32x9 product is registered (pp_r) before the 64-bit
+//                Horner add (shorter critical path, +1 cycle).
 //                Used by tt_um_neuralrv_vmm where post-processing is far from
 //                the throughput bottleneck (byte-serial I/O). ~1/4 of the
 //                multiplier area of the fully pipelined nrv_requant.
+// v2.1 (TT slice): datapath registers without reset (only consumed after the
+//                capture in S_IDLE, as DP_RESET=0 in rtl/npu_v2), and under
+//                `NRV_ASIC the unit runs on an ICG clock that is enabled only
+//                while a value is accepted / in flight / being output.
 // =============================================================================
 `timescale 1ns / 1ps
 `default_nettype none
@@ -41,7 +47,8 @@ module nrv_requant_mc #(
     output reg  [7:0]        out_q,
     output reg  [TAGW-1:0]   out_tag
 );
-    localparam [2:0] S_IDLE = 3'd0, S_MUL = 3'd1, S_NUDGE = 3'd2, S_RND = 3'd3, S_FIN = 3'd4;
+    localparam [2:0] S_IDLE = 3'd0, S_MUL = 3'd1, S_NUDGE = 3'd2, S_RND = 3'd3, S_FIN = 3'd4,
+                     S_ACC = 3'd5;
     reg [2:0] st;
     reg [1:0] step;                 // byte index, 3 -> 0
     assign in_ready = (st == S_IDLE);
@@ -59,6 +66,8 @@ module nrv_requant_mc #(
     reg  [TAGW-1:0]   t1;
     reg               sat1;
     reg  signed [63:0] p;
+    reg  signed [40:0] pp_r;
+    reg                first;
     reg  signed [31:0] shf2;
     reg                rnd2;
 
@@ -66,38 +75,59 @@ module nrv_requant_mc #(
     wire [7:0]         mb   = m01[8*step +: 8];
     wire signed [8:0]  mbs  = (step == 2'd3) ? {mb[7], mb} : {1'b0, mb};
     wire signed [40:0] pp   = $signed(x1) * mbs;
-    wire signed [63:0] pnext = (p <<< 8) + {{23{pp[40]}}, pp};
+    wire signed [63:0] pnext = (p <<< 8) + {{23{pp_r[40]}}, pp_r};
 
-    always @(posedge clk or negedge rst_n) begin
+    // clock: ICG under NRV_ASIC (no clock while idle)
+    wire qclk;
+`ifdef NRV_ASIC
+    nrv_icg u_icg (.clk(clk), .en(in_valid | (st != S_IDLE) | out_valid),
+                   .test_en(1'b0), .gclk(qclk));
+`else
+    assign qclk = clk;
+`endif
+
+    // control (reset)
+    always @(posedge qclk or negedge rst_n) begin
         if (!rst_n) begin
             st <= S_IDLE; step <= 2'd0;
-            x1 <= 32'd0; m01 <= 32'd0; rs1 <= 6'd0; zp1 <= 8'd0; mn1 <= 8'd0;
-            mx1 <= 8'd0; t1 <= {TAGW{1'b0}}; sat1 <= 1'b0; p <= 64'sd0;
-            shf2 <= 32'sd0; rnd2 <= 1'b0;
         end else begin
             case (st)
-                S_IDLE: if (in_valid) begin
-                    x1 <= a << ls; m01 <= in_m0; rs1 <= rs;
-                    zp1 <= in_yzp; mn1 <= in_min; mx1 <= in_max; t1 <= in_tag;
-                    p <= 64'sd0; step <= 2'd3; st <= S_MUL;
-                end
+                S_IDLE:  if (in_valid) begin step <= 2'd3; st <= S_MUL; end
                 S_MUL: begin
-                    p <= pnext;
-                    if (step == 2'd0) st <= S_NUDGE;
+                    if (step == 2'd0) st <= S_ACC;
                     step <= step - 2'd1;
                 end
-                S_NUDGE: begin
-                    sat1 <= (x1 == 32'h8000_0000) && (m01 == 32'h8000_0000);
-                    p    <= p + 64'sd1073741824;        // nudge + truncation fix
-                    st   <= S_RND;
-                end
-                S_RND: begin                            // SRDHM result + RDBPOT
-                    shf2 <= shf; rnd2 <= (rem > thr);
-                    st   <= S_FIN;
-                end
+                S_ACC:   st <= S_NUDGE;
+                S_NUDGE: st <= S_RND;
+                S_RND:   st <= S_FIN;
                 default: st <= S_IDLE;     // S_FIN: result registered below
             endcase
         end
+    end
+
+    // datapath (no reset: every register is written before it is read)
+    always @(posedge qclk) begin
+        case (st)
+            S_IDLE: if (in_valid) begin
+                x1 <= a << ls; m01 <= in_m0; rs1 <= rs;
+                zp1 <= in_yzp; mn1 <= in_min; mx1 <= in_max; t1 <= in_tag;
+                first <= 1'b1;
+            end
+            S_MUL: begin            // product of byte `step`, add of the previous one
+                pp_r  <= pp;
+                first <= 1'b0;
+                p     <= first ? 64'sd0 : pnext;
+            end
+            S_ACC:   p <= pnext;    // last byte
+            S_NUDGE: begin
+                sat1 <= (x1 == 32'h8000_0000) && (m01 == 32'h8000_0000);
+                p    <= p + 64'sd1073741824;        // nudge + truncation fix
+            end
+            S_RND: begin                            // SRDHM result + RDBPOT
+                shf2 <= shf; rnd2 <= (rem > thr);
+            end
+            default: ;
+        endcase
     end
 
     // SRDHM / RDBPOT (S_RND) and zero point + clamp (S_FIN)
@@ -115,15 +145,18 @@ module nrv_requant_mc #(
     wire signed [32:0] c1  = (yz < lo) ? lo : yz;
     wire signed [32:0] c2  = (c1 > hi) ? hi : c1;
 
-    always @(posedge clk or negedge rst_n) begin
+    always @(posedge qclk or negedge rst_n) begin
+        if (!rst_n) out_valid <= 1'b0;
+        else        out_valid <= (st == S_FIN);
+    end
+    // out_q / out_tag reset: they are visible through the OUT8 path only
+    // under out_valid, but keep a defined value after reset for readback
+    always @(posedge qclk or negedge rst_n) begin
         if (!rst_n) begin
-            out_valid <= 1'b0; out_q <= 8'd0; out_tag <= {TAGW{1'b0}};
-        end else begin
-            out_valid <= (st == S_FIN);
-            if (st == S_FIN) begin
-                out_q   <= c2[7:0];
-                out_tag <= t1;
-            end
+            out_q <= 8'd0; out_tag <= {TAGW{1'b0}};
+        end else if (st == S_FIN) begin
+            out_q   <= c2[7:0];
+            out_tag <= t1;
         end
     end
 

@@ -15,6 +15,8 @@
 #   6 arduino   arduino-cli compile Blink/SerialEcho (+ Blink on the RTL)
 #               set ARDUINO_CLI=/path/arduino-cli (and ARDUINO_CONFIG=cfg.yaml) if not on PATH
 #   7 sync      generated files up to date (register headers, NPU v2 header copy, Arduino SDK copy)
+#   8 tools     scripts/test_tools.py: elf2hex DMEM lanes, flash_jtag byte-lane MIF update,
+#               tools/energy ina226_logger + estimate.py on stored simulation logs
 # Logs: build/test_all/<suite>.log. Exit status = number of failing suites.
 # Works from any directory (paths are relative to this script). Linux / WSL / Git-Bash.
 # =============================================================================
@@ -91,6 +93,13 @@ if have iverilog; then
   add litex_cfu $r "$(grep -h 'TEST' "$LOG/litex_cfu.log" | head -1)" "$DT"
 else add litex_cfu SKIP "iverilog not found" 0; fi
 
+# ---------------------------------------------------------------- 5b litex platform (VexRiscv + npu_v2, litex_sim)
+if python3 -c "import litex" 2>/dev/null && have verilator; then
+  run litex "$LOG/litex.log" bash litex/run_tests.sh
+  [ $RC -eq 0 ] && r=PASS || r=FAIL
+  add litex $r "$(grep -h 'litex/run_tests.sh:' "$LOG/litex.log" | tail -1 | cut -d'(' -f1)" "$DT"
+else add litex SKIP "LiteX (pip) or verilator not installed" 0; fi
+
 # ---------------------------------------------------------------- 6 arduino
 ACLI="${ARDUINO_CLI:-$(command -v arduino-cli || true)}"
 if [ -n "$ACLI" ] && [ -x "$ACLI" ] && GCC=$(riscv_gcc); then
@@ -123,6 +132,11 @@ for f in "$ROOT"/sdk/include/*.h "$ROOT"/sdk/drivers/*.c; do
   cmp -s "$f" "$g" || { r=FAIL; msg="$msg arduino-copy-stale(run: python arduino/sync_sdk.py)"; break; }
 done
 add sync $r "${msg:- register map, NPU v2 header copy, Arduino SDK copy up to date}" $(( $(date +%s) - t0 ))
+
+# ---------------------------------------------------------------- 8 host tools
+run tools "$LOG/tools.log" "$PY" scripts/test_tools.py
+[ $RC -eq 0 ] && r=PASS || r=FAIL
+add tools $r "$(grep -c '^PASS' "$LOG/tools.log") checks (DMEM lanes, MIF updater, energy tools)" "$DT"
 
 # ---------------------------------------------------------------- optional long ML run
 if [ $LONG -eq 1 ] && riscv_gcc >/dev/null; then

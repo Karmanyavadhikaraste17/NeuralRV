@@ -18,7 +18,7 @@ CFLAGS="-march=rv32im_zicsr -mabi=ilp32 -O2 -ffreestanding -nostdlib -nostartfil
       "$ROOT/sim/fw/crt0_sim.S" "$ROOT/sim/fw/soc_smoke.c"
 "${PFX}objcopy" -O binary "$OUT/soc_smoke.elf" "$OUT/soc_smoke.bin"
 "${PFX}objdump" -d "$OUT/soc_smoke.elf" > "$OUT/soc_smoke.dis"
-python3 "$ROOT/scripts/elf2hex.py" "$OUT/soc_smoke.bin" "$OUT/program.hex" --words 8192
+python3 "$ROOT/scripts/elf2hex.py" "$OUT/soc_smoke.bin" "$OUT/program.hex" --words 8192 --lanes
 # The mailbox at 0x2000_3F00 aliases DMEM word 0xFC0 of the rodata mirror: keep the image below it
 SZ=$(stat -c %s "$OUT/soc_smoke.bin")
 if [ "$SZ" -gt 16128 ]; then echo "build_sim_fw: image ($SZ B) overlaps mailbox at 0x3F00"; exit 3; fi

@@ -14,35 +14,155 @@
  },
  "rv32": {
   "model": {
-   "text": 652,
+   "text": 680,
    "rodata": 27824,
    "data": 0,
-   "bss": 16000
+   "bss": 16040
   },
   "lib": {
-   "text": 4992,
+   "text": 5836,
    "rodata": 0,
    "data": 0,
    "bss": 0
   },
+  "dinit": 82452,
   "linked": true,
-  "link_err": ""
+  "link_err": "",
+  "own_soc": {
+   "imem": 91968,
+   "dmem": 47960,
+   "fits": false
+  }
  },
  "rv32_npu": {
   "model": {
-   "text": 684,
+   "text": 680,
    "rodata": 27824,
    "data": 0,
-   "bss": 16064
+   "bss": 16040
   },
   "lib": {
-   "text": 7324,
+   "text": 7504,
    "rodata": 0,
    "data": 0,
    "bss": 4
   },
+  "dinit": 82452,
   "linked": true,
-  "link_err": ""
+  "link_err": "",
+  "own_soc": {
+   "imem": 93636,
+   "dmem": 47964,
+   "fits": false
+  }
  },
- "note": "random weights (build/bit-exact test only)"
+ "variants": {
+  "kws_dscnn_w4": {
+   "arena": 16000,
+   "bitexact": {
+    "ref": [
+     30,
+     30
+    ],
+    "npu_emul": [
+     30,
+     30
+    ]
+   },
+   "rv32": {
+    "model": {
+     "text": 680,
+     "rodata": 19248,
+     "data": 0,
+     "bss": 16040
+    },
+    "lib": {
+     "text": 5836,
+     "rodata": 0,
+     "data": 0,
+     "bss": 0
+    },
+    "dinit": 56428,
+    "linked": true,
+    "link_err": "",
+    "own_soc": {
+     "imem": 65944,
+     "dmem": 39384,
+     "fits": false
+    }
+   },
+   "store_bytes": 0
+  },
+  "kws_dscnn_bp": {
+   "arena": 24000,
+   "bitexact": {
+    "cascade_policies": [
+     180,
+     180
+    ]
+   },
+   "rv32": {
+    "model": {
+     "text": 1464,
+     "rodata": 28896,
+     "data": 12,
+     "bss": 56044
+    },
+    "lib": {
+     "text": 5836,
+     "rodata": 0,
+     "data": 0,
+     "bss": 0
+    },
+    "dinit": 85700,
+    "linked": true,
+    "link_err": "",
+    "own_soc": {
+     "imem": 96000,
+     "dmem": 89048,
+     "fits": false
+    }
+   },
+   "store_bytes": 32000
+  },
+  "kws_dscnn32_w4": {
+   "params": 7212,
+   "macs": 816384,
+   "arena": 8000,
+   "bitexact": {
+    "ref": [
+     30,
+     30
+    ],
+    "npu_emul": [
+     30,
+     30
+    ]
+   },
+   "rv32": {
+    "model": {
+     "text": 680,
+     "rodata": 7888,
+     "data": 0,
+     "bss": 8040
+    },
+    "lib": {
+     "text": 5836,
+     "rodata": 0,
+     "data": 0,
+     "bss": 0
+    },
+    "dinit": 21392,
+    "linked": true,
+    "link_err": "",
+    "own_soc": {
+     "imem": 30908,
+     "dmem": 20024,
+     "fits": true
+    }
+   },
+   "store_bytes": 0
+  }
+ },
+ "note": "random weights (build/bit-exact test only): Speech Commands download blocked (HTTP 403)"
 }

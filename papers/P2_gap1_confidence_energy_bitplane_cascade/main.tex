@@ -1,0 +1,360 @@
+% P2 - flagship draft (ISCAS 2028, deadline expected ~mid-Oct 2027 [unverified];
+% journal version: IEEE TCAS-II brief). Currently longer than an ISCAS paper on purpose:
+% cut to 4+1 pages at submission. Every number is copied from a repo results file
+% (named in comments / in README.md) and tagged with its evidence level.
+% Build: pdflatex main && bibtex main && pdflatex main && pdflatex main
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{url}
+\newtheorem{lemma}{Lemma}
+\newtheorem{proposition}{Proposition}
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+\newcommand{\tPL}{\textsuperscript{PL}}
+\newcommand{\tGR}{\textsuperscript{GR}}
+\newcommand{\tMD}{\textsuperscript{MD}}
+\newcommand{\tSI}{\textsuperscript{SIM}}
+\newcommand{\tGE}{\textsuperscript{GE}}
+\newcommand{\tML}{\textsuperscript{ML}}
+
+\begin{document}
+
+\title{Escalate Only the Low Nibble: A Confidence- and Energy-Gated Bit-Plane Cascade for a Tiny
+INT8 Edge NPU, and When It Beats Static Mixed Precision}
+
+\author{\IEEEauthorblockN{Anonymous Author(s)}
+\IEEEauthorblockA{\textit{Affiliation withheld for review}}}
+
+\maketitle
+
+\begin{abstract}
+Confidence-gated precision cascades run a cheap low-precision pass and escalate uncertain inputs to
+full precision. A recent study found that such cascades do not beat a tuned static mixed-precision
+model once escalation is charged as a full recompute. We present a hardware cascade for a 4$\times$4
+INT8 vector--matrix unit that removes that recompute. Weights are stored once, as two signed 4-bit
+planes with $w=16\,hi+lo$. The cheap pass uses only the high plane. Escalation adds only the low-plane
+partial sums to the kept accumulators, and the result is \emph{bit-identical} to W8A8, which we prove
+and verify exhaustively. A hardware decision unit combines the output margin with an energy-level input
+and returns EXIT, ESCALATE, ACCEPT\_CHEAP or SKIP. Post-layout (SKY130, estimated RC) energy per MAC
+moves the break-even escalation rate from 0.47 (full recompute) to 0.92 against the same chip's W8A8,
+at 1.0$\times$ weight storage instead of 1.5$\times$. On real CWRU bearing data, however, a QAT INT4
+model already matches INT8 on clean and moderately noisy inputs at 0.53$\times$ the energy, so no
+cascade can win there. Only on low-SNR inputs does the reuse cascade save energy against tuned
+static mixed precision (8\% at iso-accuracy, one of two architectures), and that gap is within
+statistical noise. We therefore position the mechanism as a \emph{robustness} feature for noisy and
+energy-scarce operation, and we list the measurements still needed to support stronger claims.
+\end{abstract}
+
+\begin{IEEEkeywords}
+early exit, precision cascade, bit-plane weights, partial-sum reuse, energy harvesting, tinyML,
+RISC-V, NPU, SKY130
+\end{IEEEkeywords}
+
+% =============================================================================================
+\section{Introduction}
+Input-adaptive inference spends little energy on easy inputs and more on hard
+ones~\cite{branchynet,crupi2026,hussein}. Precision cascades do this by running a cheap INT4 pass and
+escalating to INT8 when the output is uncertain. Every piece of that idea has now been published. Precision on
+Demand escalates LLM weights from 4 to 8~bits on a margin signal, but in software and without
+energy~\cite{precisionondemand}. Bit-shareable networks store the narrow weights as the MSBs of the wide
+ones, but have no switching policy~\cite{bitshareable}. POLARON switches precision per layer
+offline~\cite{polaron}. SLICE-CiM terminates bit-serial MACs on accumulator magnitude rather than
+output confidence~\cite{slicecim}. Energy-adaptive runtimes for intermittent power adapt depth or
+execution in software~\cite{zygarde,freeml}. Most importantly, a 2026 journal study found that an
+input-adaptive cascade \emph{does not beat the best static mixed-precision configuration} when an
+escalated input pays for a full recompute~\cite{springer2026cascade}.
+
+The recompute is the weak point. If the cheap pass costs $E_c$ and the full pass $E_f$, a cascade
+with escalation rate $p$ costs $E_c+pE_f$; with $E_c\approx0.5E_f$ it loses whenever $p>0.5$, and it
+also needs 1.5$\times$ weight storage. Our contributions are:
+\begin{enumerate}
+\item A bit-plane weight format and escalation in which the escalated result is \emph{provably
+      bit-identical} to the W8A8 layer, with 1.0$\times$ storage (Sec.~\ref{sec:bp}).
+\item A hardware decision unit in a 4$\times$4 INT8 VMM that combines margin and an energy-level
+      input (register or pins) into EXIT / ESCALATE / ACCEPT\_CHEAP / SKIP (Sec.~\ref{sec:hw}).
+\item Break-even escalation rates from RTL-measured activity and from post-layout SKY130 power
+      (Sec.~\ref{sec:energy}).
+\item An honest real-data study against a \emph{tuned static mixed-precision} baseline, including the
+      cases where the cascade cannot win (Sec.~\ref{sec:cwru}).
+\end{enumerate}
+We do not claim the first confidence-gated escalation or the first runtime precision switching.
+
+% =============================================================================================
+\section{Bit-Plane Weights and Exact Escalation}\label{sec:bp}
+\subsection{Format}
+INT8 weights for bit-plane (BP) layers are quantised symmetrically per output channel to
+$[-119,119]$ (239 levels, 7.90 instead of 7.99 bits). Each weight is split as
+\begin{equation}
+hi=\left\lfloor \tfrac{w+8}{16}\right\rfloor,\qquad lo=w-16\,hi .
+\end{equation}
+Each plane is packed two nibbles per byte, exactly like the INT4 (W4A8) format of the array, so
+total storage stays at 8~bits per weight.
+
+\begin{lemma}\label{lem:range}
+For $w\in[-119,119]$: $hi\in[-7,7]$, $lo\in[-8,7]$, and $w=16\,hi+lo$.
+\end{lemma}
+\begin{proof}
+$w+8\in[-111,127]$, so $\lfloor (w+8)/16\rfloor\in[-7,7]$. Write $w+8=16\,hi+r$ with
+$r\in[0,15]$; then $lo=w-16\,hi=r-8\in[-8,7]$. Identity by construction. For $w=120$, $hi=8$ would
+leave the signed 4-bit range, which is why the range is $\pm119$.
+\end{proof}
+
+\subsection{Cheap pass and escalation}
+For one output row with activations $x_k$ and zero point $z$ (folded into the bias),
+\begin{align}
+a_{hi}&=\textstyle\sum_k hi_k\,(x_k-z), \qquad a_{lo}=\textstyle\sum_k lo_k\,(x_k-z),\\
+a_{c}&=16\,a_{hi}+b,\qquad a_{f}=16\,a_{hi}+a_{lo}+b .
+\end{align}
+The cheap output requantises $a_c$ with the \emph{same} multiplier and shift as the INT8 layer, so it is
+the INT8 layer evaluated with weights rounded to multiples of 16 and is directly comparable to the
+escalated output.
+
+\begin{proposition}\label{prop:exact}
+With two's-complement 32-bit accumulation, $\mathrm{wrap}_{32}(16\,a_{hi}+a_{lo}+b)$ equals the
+W8A8 accumulator $\mathrm{wrap}_{32}(\sum_k w_k(x_k-z)+b)$ for every input, including overflow.
+\end{proposition}
+\begin{proof}
+Per product, $w_k(x_k-z)=16\,hi_k(x_k-z)+lo_k(x_k-z)$ by Lemma~\ref{lem:range}. Summation is linear,
+and reduction modulo $2^{32}$ is a ring homomorphism from $\mathbb{Z}$, so wrapping the partial sums
+before combining them gives the same residue as wrapping the exact integer sum.
+\end{proof}
+
+\textbf{Verification.} (i) Exhaustively, for all $w\in[-119,119]$, $x\in[-128,127]$,
+$z\in[-128,127]$: 15.7\,M products. (ii) $10^4$ random layers (up to 32 outputs, 250 inputs, edge
+weights $\pm119,\pm8,7$, sparsity, int32 wrap) on the golden model. (iii) On the RTL, under Icarus
+\emph{and} Verilator, $\approx$258\,k checks per simulator, every escalated output compared with an
+independent INT8 reference, and a share of layers re-run through the plain W8A8 datapath of the same
+RTL with identical accumulators\tSI. Six hand-injected single-line bugs were all caught, among them a
+low pass that clears the kept sums, a missing $\times16$, and a policy using $>$ instead of $\geq$.
+On the SKY130 Tiny Tapeout slice, cocotb ran 1\,200 BP jobs over 3 seeds: 1\,632 escalated outputs
+equal an independent W8A8 reference, and gate-level simulation of the placed netlist passes.
+
+% =============================================================================================
+\section{Hardware}\label{sec:hw}
+\subsection{Datapath}
+The VMM has $N{=}4$ rows of 4 INT8 lanes. Each lane multiplier is two signed 4$\times$8 halves whose
+sums are recombined as $(\Sigma P_{hi}\ll 4)+\Sigma P_{lo}$ for W8A8, or used as two output channels for
+W4A8. A BP hi pass runs on the W4A8 path with a $\times$16 shift (a wire) and a 2:1 mux in front of the
+accumulators. The lo pass reuses the same path \emph{without clearing} the accumulators. Layers with
+more outputs than one pass ($C\le PD=\max(2N,\mathrm{MAXOUT})$, 16 by default and up to 32) are
+tiled, and the hi sums of the other tiles are kept in an accumulator RAM (ACCRAM). In yosys generic
+gate equivalents the BP mode costs no measurable area: the v2.1 adaptive core with BP is 24\,798\,GE
+at PIPE\_RECOMB=0, against 25\,267\,GE for the v2.0 adaptive core without BP\tGE.
+
+\subsection{Decision unit and energy input}
+After the hi pass the confidence unit computes $m=\mathrm{top1}-\mathrm{top2}$ over the cheap
+outputs and the policy decides:
+\begin{equation*}
+\begin{cases}
+\mathrm{SKIP} & L<L_{skip}\ (\text{at start; no inference})\\
+\mathrm{EXIT} & m\ge T\\
+\mathrm{ESCALATE} & m<T,\ L\ge L_{min}\\
+\mathrm{ACCEPT\_CHEAP} & m<T,\ L<L_{min}
+\end{cases}
+\end{equation*}
+$L$ is a 16-bit energy level written by firmware (e.g., from an INA226 or an ADC) or taken from two
+comparator pins through a 2-FF synchroniser. ESCALATE starts the lo pass directly, with no CPU round
+trip. The legacy token-bucket budget is kept for backward compatibility.
+
+\subsection{Implementation results}
+Table~\ref{tab:impl} summarises the v2.1 Tiny Tapeout slice (core, multi-cycle requantiser,
+confidence unit, BENCH stimulus generator) on SKY130~\cite{tinytapeout}. Detailed routing reached
+0~DRC violations in its first pass. The antenna re-route, RC extraction, sign-off STA and DRC/LVS were
+\emph{not} reached, so all v2.1 timing and power is post-global-route with placement-estimated RC.
+
+\begin{table}[t]
+\centering
+\caption{v2.1 SKY130 slice (\texttt{asic/README.md} \S2--\S5)}
+\label{tab:impl}
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Synthesis cell area & 202\,961\,\textmu m$^2$ (v2.0: 200\,670) \\
+Flip-flops & 1\,840 (1\,207 reset, 633 reset-less), 7 ICG \\
+Tile / utilisation & TT 8$\times$2, 82.0\% \\
+Fmax tt / ss / ff\tGR & $\approx$75 / $\approx$40 / $\approx$124\,MHz \\
+Idle power @50\,MHz\tGR & 2.03\,mW (v2.0: 4.07\,mW) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =============================================================================================
+\section{Energy and Break-Even Escalation Rate}\label{sec:energy}
+For full recompute, $E(p)=E_{W4A8}+p\,E_{W8A8}$. For partial-sum reuse,
+$E(p)=E_{c}+p\,E_{lo}$, and the break-even rate against a static reference is
+$p^\ast=(E_{ref}-E_c)/E_{lo}$.
+
+\textbf{RTL activity model.} For an exit layer ($K{=}64$, 8 or 16 outputs, 0/50\% sparsity, uniform or
+trained-like Laplacian weights), activity was read back from the RTL counters and priced with a 45\,nm
+per-operation table that includes SRAM~\cite{horowitz2014}\tMD. The cheap pass costs
+0.54--0.56$\times$ static W8A8, the same as a separate INT4 model (within 0.5\%). A fully escalated BP
+layer costs 1.09--1.11$\times$, because of a second activation read, a second requant/confidence pass and
+the ACCRAM. Reuse moves $p^\ast$ from 0.45--0.47 to \textbf{0.80--0.83}, and the worst case
+($p{=}1$) from 1.55$\times$ to 1.10$\times$.
+
+\textbf{Post-layout.} Table~\ref{tab:pstar} uses VCD-annotated power of the v2.1 slice. The lo
+pass costs the same as the cheap pass (7.50 vs 7.40\,pJ/MAC), and an escalated layer costs
+1.04$\times$ the same chip's W8A8. Against the same chip, $p^\ast$ rises from 0.47 to
+\textbf{0.92}. Against an INT8-only baseline chip (v2.0, post-route), $p^\ast$ is 0.82 at chip level
+but only 0.20--0.29 above idle: the precision-capable core still pays a structural W8A8 overhead
+(operand-isolation registers, second accumulator bank), and the v2.1 gain is in fixed cost
+(idle power $-$50\%).
+
+\begin{table}[t]
+\centering
+\caption{Post-layout break-even escalation rate $p^\ast$, 50\,MHz, tt
+(\texttt{asic/README.md} \S5). pJ/MAC: cheap 7.40, lo 7.50 (0\%); 6.42, 6.55 (50\%)}
+\label{tab:pstar}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+sp. & reference, basis & $E_{ref}$ & $p^\ast$ reuse & $p^\ast$ recompute \\
+\midrule
+0\%  & same chip W8A8\tGR, chip       & 14.32 & \textbf{0.92} & 0.47 \\
+0\%  & same chip W8A8\tGR, above idle & 11.78 & 0.91 & 0.46 \\
+0\%  & INT8-only chip\tPL, chip       & 13.54 & 0.82 & 0.42 \\
+0\%  & INT8-only chip\tPL, above idle & 7.92  & 0.29 & 0.14 \\
+50\% & same chip W8A8\tGR, chip       & 12.54 & 0.93 & 0.47 \\
+50\% & INT8-only chip\tPL, above idle & 6.18  & 0.20 & 0.09 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =============================================================================================
+\section{Real-Data Study: CWRU Bearing Faults}\label{sec:cwru}
+\subsection{Setup}
+CWRU 12\,kHz drive-end data~\cite{cwrudata,smith2015cwru}, 10 classes, 40 recordings, split in time
+(no overlap), 2\,760 test windows of 1\,024 samples. \emph{Noisy}: AWGN, SNR\,$\sim$\,U[$-$4,\,8]\,dB per
+window; \emph{hard}: U[$-$10,\,$-$2]\,dB. Two 1-D CNNs: \emph{base} (7.4\,k weights, 487\,744 MACs)
+and \emph{small} (3.0\,k, 219\,296 MACs). Variants: (i) static INT8 (QAT); (ii) static INT4 (QAT);
+(iii) static mixed precision, a greedy per-layer INT4/INT8 search with every step QAT-fine-tuned
+(a deliberately strong baseline, cf.~\cite{hawq,polaron}); (iv) BP cascade with full recompute;
+(v) BP cascade with reuse (as implemented in C); (v+) an upper bound with per-layer delta reuse; and
+(lit) a two-model INT4$\rightarrow$INT8 cascade with 1.5$\times$ storage. BP weights are either
+post-training split (bp-PTQ) or trained with a hi-plane loss (bp-aware). All accuracies come from the
+bit-exact integer golden model, which equals the generated C\tML. Energy uses the post-layout
+per-MAC values of the v2.0 adaptive core (16.85 / 8.96\,pJ/MAC)\tPL\ times the real layer MACs. It
+leaves out control, requantisation and leakage, and therefore favours the cascades.
+
+\subsection{Results}
+\textbf{Easy data: no cascade can win.} With QAT, INT4 matches INT8: base noisy 99.35\% vs 99.31\%,
+clean 99.96\% for both, at 0.532$\times$ energy. The greedy mixed search converges to all-INT4.
+When the cheap precision is already as accurate as the expensive one, every escalation is
+pure overhead: on noisy base data the BP cascades reach INT8 accuracy at 0.53--0.66$\times$, never
+below static INT4.
+
+\begin{table}[t]
+\centering
+\caption{Iso-accuracy energy on \emph{hard} CWRU (relative to static INT8, SKY130 per-MAC
+estimate\tPL; \texttt{models/flagship\_study/RESULTS.md}). Target = INT8 accuracy / INT8 $-$0.25\,pp}
+\label{tab:iso}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+& \multicolumn{2}{c}{base (86.30\%)} & \multicolumn{2}{c}{small (84.17\%)} \\
+method & $=$INT8 & $-$0.25 & $=$INT8 & $-$0.25 \\
+\midrule
+(ii) static INT4              & n.r. & n.r. & n.r. & n.r. \\
+(iii) static mixed (tuned)    & 1.000 & 0.748 & 0.882 & 0.882 \\
+(lit) INT4 model$\rightarrow$INT8 model$^\dagger$ & 0.695 & 0.604 & 0.723 & 0.578 \\
+(iv) bp-PTQ, full recompute   & n.r. & 0.904 & 0.902 & 0.873 \\
+(v) bp-PTQ, reuse             & n.r. & 0.815 & \textbf{0.806} & 0.786 \\
+(v+) bp-PTQ, delta bound      & n.r. & 0.784 & 0.779 & 0.762 \\
+(v) bp-aware (no first), reuse & 0.601 & 0.591 & n.r. & n.r. \\
+(v) bp-aware (all), reuse$^\ddagger$ & 0.532 & 0.532 & n.r. & n.r. \\
+\bottomrule
+\multicolumn{5}{@{}l}{\scriptsize n.r.\ = not reached. $^\dagger$1.5$\times$ weight storage.
+Std.\ error $\approx$0.65\,pp (one seed).}\\
+\multicolumn{5}{@{}l}{\scriptsize $^\ddagger$cheap pass alone 86.45\%: acts as a better-trained INT4 model.}
+\end{tabular}
+\end{table}
+
+\textbf{Hard data: competitive, not yet significant.} Where INT4 loses accuracy, the picture changes
+(Table~\ref{tab:iso}). On \emph{small}, the reuse cascade reaches INT8 accuracy at 0.806$\times$,
+against 0.882$\times$ for tuned static mixed precision (about 8\% less energy) and 0.902$\times$ with
+full recompute. On \emph{base}, the bp-aware cascades reach it at 0.53--0.60$\times$, but their cheap pass
+alone already scores 86.2--86.5\% (static QAT INT4: 85.83\%), so they behave like a better-trained INT4
+model stored inside an INT8 one, and the full INT8 accuracy of the same weights drops (99.31$\rightarrow$99.13\%
+noisy). Bit-plane-aware training is therefore a training result, not a cascade result.
+The two-model cascade is cheaper in MAC terms but needs 1.5$\times$ weight memory. All gaps are within
+1--2 standard errors for one seed. Fig.~\ref{fig:pareto} shows the full trade-off.
+
+\textbf{Reuse is real but small at network level.} Reusing the hi sums of the first BP layer saves
+2--10\% of the escalation-inclusive energy versus full recompute, more at high escalation rates.
+Per-layer reuse beyond that adds only 1--3\%, because after escalation 40--80\% of the inputs of every
+later layer change.
+
+\textbf{The gate follows difficulty.} At threshold 8 (bp-aware, base, hard) the escalation rate rises
+from 1--4\% at SNR\,$>-$4\,dB to 22\% at $-$8..$-$6\,dB and 37\% at $-$10..$-$8\,dB.
+
+\textbf{Energy policy.} ACCEPT\_CHEAP trades accuracy for energy linearly with the share of
+low-energy events, and SKIP removes the whole inference (Fig.~\ref{fig:policy}). For example, for
+bp-PTQ on hard data at threshold 16: 86.05\% at 6.89\,\textmu J with full energy, 84.26\% at
+5.87\,\textmu J with 50\% low-energy events, and 82.46\% at 4.85\,\textmu J with 100\%. This is
+graceful degradation for an energy-harvesting node, not a better Pareto point.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/pareto_small_hard_sky130.png}
+\caption{Accuracy vs energy per inference, \emph{small} model, hard CWRU split, all variants
+(SKY130 per-MAC estimate\tPL, one seed).}
+\label{fig:pareto}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/policy_base.png}
+\caption{Energy-level policy, base model, bp-PTQ cascade: labels give the share of low-energy
+(ACCEPT\_CHEAP) events; noisy (left) and hard (right).}
+\label{fig:policy}
+\end{figure}
+
+\subsection{On the SoC}
+In the full-SoC simulation (5-stage RV32IM at 25\,MHz, ADXL345 over I$^2$C, \emph{small} BP model, energy
+levels driven through the PMU), all four decisions (EXIT, ESCALATE, ACCEPT\_CHEAP, SKIP) match the
+golden model\tSI. With the NPU v2.1 BP backend, a cheap inference takes 3.98\,M cycles and an
+escalated one 8.73\,M, against 5.37\,M and 10.64\,M on the CPU (1.35$\times$ / 1.22$\times$). The
+accelerator is busy for only 217\,k cycles; im2col and requantisation on the CPU dominate.
+
+% =============================================================================================
+\section{Discussion: What the Mechanism Is For}
+The data do not support ``the cascade saves energy'' as a general claim. Wherever a static INT4 model
+is good enough, which includes clean and moderately noisy CWRU, a tuned static model is optimal and
+the cascade is overhead. The defensible claims are narrower:
+(1)~one 8-bit weight copy serves both precisions, and escalation is exact, with a post-layout
+break-even close to 1 against the same chip;
+(2)~when the input distribution shifts to low SNR, the hardware gate escalates exactly the hard inputs
+and recovers INT8 accuracy, which a static INT4 deployment cannot do;
+(3)~under energy scarcity the same unit degrades gracefully (ACCEPT\_CHEAP, SKIP) without software
+in the loop.
+The paper must therefore show, on several datasets and seeds, that (2) beats the \emph{tuned static
+mixed-precision} model chosen for the \emph{expected} deployment distribution once the distribution
+shifts. Showing it against always-INT8 is not enough.
+
+\textbf{Missing experiments} (required before submission):
+\todo{board energy per decision (INA226, level 2 of docs/ENERGY\_METHOD.md) for EXIT/ESCALATE/ACCEPT/SKIP}
+\todo{$\geq$3 training seeds for every variant; confidence intervals on Table~\ref{tab:iso}}
+\todo{KWS on Google Speech Commands~\cite{speechcommands} (download failed with HTTP 403 in the build
+environment)}
+\todo{MIMII~\cite{mimii} or ToyADMOS anomaly detection, a task where INT4 costs $\geq$1--2\,pp}
+\todo{distribution-shift protocol: static mixed precision tuned on noisy, evaluated on hard}
+\todo{software-gated baseline (decision on the CPU) to isolate the hardware-gate benefit}
+\todo{v2.1 post-route sign-off power (replace GR numbers) and a v2.1 INT8-only baseline hardening}
+\todo{TT silicon BENCH measurement of hi / lo / W8A8 passes if TTSKY27a chips return}
+
+\section{Conclusion}
+Bit-plane weights turn INT4$\rightarrow$INT8 escalation into ``add the low nibble'', exact and at
+1.0$\times$ storage, with a post-layout break-even near 0.9 against the same chip. On real bearing
+data this is still not enough to beat a tuned static INT4 model on easy inputs. Its value is
+robustness under noise and energy scarcity, which is what the remaining experiments must prove.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+\end{document}

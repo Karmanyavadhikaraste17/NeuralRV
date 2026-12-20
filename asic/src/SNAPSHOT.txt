@@ -1,1 +1,4 @@
-rtl/npu_v2 snapshot from neuralrv commit 7dc53a9e102a4be136864f2fb419ca5438d7e3b1
+rtl/npu_v2 snapshot (v2.1) from neuralrv commit 0979aa92a70cfedea88eccb2187a1976fe7bad5b
+Copied unchanged: nrv_vmm_core.v nrv_vmm_row.v nrv_requant.v nrv_confidence.v
+nrv_icg.v: asic variant (same ports, maps to the library ICG); SHA-1 of the rtl/ original listed for reference.
+TT-only files: tt_um_neuralrv_vmm.v nrv_requant_mc.v

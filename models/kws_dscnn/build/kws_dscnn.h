@@ -18,11 +18,11 @@
 #define KWS_DSCNN_OUTPUT_ZP    (-41)
 #define KWS_DSCNN_ARENA_SIZE   16000
 #define KWS_DSCNN_HAS_EARLY_EXIT 0
-
+#define KWS_DSCNN_HAS_CASCADE  0
 
 
 /* Runs the model. input: KWS_DSCNN_INPUT_SIZE int8; output: KWS_DSCNN_OUTPUT_SIZE int8 logits.
- * Returns the top-1 class index. info may be NULL. */
+ * Returns the top-1 class index (-1 if skipped). info may be NULL. */
 int kws_dscnn_run(const int8_t *input, int8_t *output, nrv_exit_info_t *info);
 
 #endif

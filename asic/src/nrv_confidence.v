@@ -18,6 +18,8 @@
 // Policy registers (cfg_we/cfg_addr): 0 THRESHOLD, 1 BUDGET, 2 MIN_LEVEL,
 //                3 ESC_COST. A software write to BUDGET in the same cycle as a
 //                decision takes priority over the automatic decrement.
+// Clocking:      under `NRV_ASIC the unit runs on an ICG clock enabled only by
+//                in_valid | cfg_we | dec_valid (no clock while idle).
 // =============================================================================
 `timescale 1ns / 1ps
 `default_nettype none
@@ -72,7 +74,14 @@ module nrv_confidence (
     wire        esc    = ~ex & esc_en & (budget >= min_level);
     wire [31:0] bud_dec = (budget >= esc_cost) ? (budget - esc_cost) : 32'd0;
 
-    always @(posedge clk or negedge rst_n) begin
+    wire fclk;
+`ifdef NRV_ASIC
+    nrv_icg u_icg (.clk(clk), .en(in_valid | cfg_we | dec_valid), .test_en(1'b0), .gclk(fclk));
+`else
+    assign fclk = clk;
+`endif
+
+    always @(posedge fclk or negedge rst_n) begin
         if (!rst_n) begin
             first <= 1'b1; t1 <= 32'sd0; t2 <= 32'sd0; i1 <= 16'd0; cnt <= 16'd0;
             dec_valid <= 1'b0; exit_flag <= 1'b0; escalate <= 1'b0;

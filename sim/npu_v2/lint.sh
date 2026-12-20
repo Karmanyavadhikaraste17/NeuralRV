@@ -12,12 +12,18 @@ run() { echo "--- $*"; if ! verilator --lint-only -Wall "$@"; then FAIL=1; fi; }
 for N in 4 8 16; do
   run -GN=$N --top-module nrv_vmm_core $S
   run -GN=$N -DNRV_ASIC --top-module nrv_vmm_core $S
+  run -GN=$N -GPIPE_RECOMB=0 -GDP_RESET=1 --top-module nrv_vmm_core $S
+  run -GN=$N -GCOUNTERS=0 -DNRV_ASIC --top-module nrv_vmm_core $S
   run -GN=$N -GADAPTIVE=0 --top-module nrv_vmm_core $S
-  run -GN=$N -GADAPTIVE=0 -GCOUNTERS=0 --top-module nrv_vmm_core $S
+  run -GN=$N -GADAPTIVE=0 -GCOUNTERS=0 -GPIPE_RECOMB=0 -GDP_RESET=1 --top-module nrv_vmm_core $S
   run -GN=$N --top-module nrv_vmm_axil $S $RTL/nrv_vmm_axil.v
+  run -GN=$N -DNRV_ASIC -GCOUNTERS=0 -GPIPE_RECOMB=0 --top-module nrv_vmm_axil $S $RTL/nrv_vmm_axil.v
 done
+run -GMAXOUT=32 -GDP_RESET=1 --top-module nrv_vmm_axil $S $RTL/nrv_vmm_axil.v
 run --top-module nrv_requant $RTL/nrv_requant.v
+run -DNRV_ASIC -GDP_RESET=1 --top-module nrv_requant $RTL/nrv_requant.v $RTL/nrv_icg.v
 run --top-module nrv_confidence $RTL/nrv_confidence.v
+run -DNRV_ASIC --top-module nrv_confidence $RTL/nrv_confidence.v $RTL/nrv_icg.v
 run --top-module nrv_vmm_cfu $RTL/nrv_vmm_cfu.v $RTL/nrv_requant.v $RTL/nrv_confidence.v
 run --top-module Cfu $RTL/nrv_cfu_top.v $RTL/nrv_vmm_cfu.v $RTL/nrv_requant.v $RTL/nrv_confidence.v
 run --top-module nrv_vmm_axi4 $S $RTL/nrv_vmm_axil.v $RTL/nrv_axi4_to_axil.v $RTL/nrv_vmm_axi4.v

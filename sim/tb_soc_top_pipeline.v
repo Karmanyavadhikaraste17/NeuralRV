@@ -53,7 +53,12 @@ module tb_soc_top_pipeline;
 
     // ---------------- mailbox ----------------
     localparam integer MB = 32'h3F00 >> 2;  // 0x2000_3F00 aliases DMEM word 0xFC0
+`ifdef NEURALRV_QUARTUS_BRAM   // data_mem.v FPGA path: four 8-bit lanes
+    function [31:0] mb(input integer k); mb = {dut.u_dmem_slave.u_mem.mem_lane3[MB + k], dut.u_dmem_slave.u_mem.mem_lane2[MB + k],
+                                               dut.u_dmem_slave.u_mem.mem_lane1[MB + k], dut.u_dmem_slave.u_mem.mem_lane0[MB + k]}; endfunction
+`else
     function [31:0] mb(input integer k); mb = dut.u_dmem_slave.u_mem.mem[MB + k]; endfunction
+`endif
 
     integer max_cycles;
     integer errors = 0;

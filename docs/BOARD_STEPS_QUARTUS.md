@@ -18,7 +18,10 @@ From the repository root (Git Bash / WSL on Windows):
 ```bash
 scripts/build_sim_fw.sh build/fw
 ```
-This produces `build/fw/program.hex` (one 32-bit word per line). The `.qsf`
+This produces `build/fw/program.hex` (one 32-bit word per line) **and**
+`program.hex.lane0..3` (one byte per line): the DMEM is built from four 8-bit
+block-RAM lanes on the FPGA (`NEURALRV_QUARTUS_BRAM` macro in the .qsf) and each
+lane is initialised from its own file. `make ... flash-jtag` writes them too. The `.qsf`
 points `FIRMWARE_HEX` at `../build/fw/program.hex`, and the same image is
 loaded into IMEM *and* DMEM (the DMEM copy is needed for `.rodata`; see
 `docs/MEMORY_MAP.md` §3). The image is the same self-test that the simulator
@@ -66,7 +69,7 @@ Look for:
   - If setup fails: `Report Top Failing Paths` (100 paths), note the
     From/To registers and compare with `docs/TIMING_REPORT.md` §3.
 
-## 4. Try 50 MHz (and 12.5 MHz if 25 fails)
+## 4. 50 MHz (supported for the legacy-NPU build since 19 Dec 2026)
 In `synth/NeuralRV_DE2_115.qsf` change
 ```
 set_parameter -name CLK_HZ 25000000
@@ -77,7 +80,9 @@ for each run. The design runs at the frequency the PLL produces; Fmax tells you
 the margin.
 
 Rule: use the highest CLK_HZ whose slow-85C setup slack is positive for the
-board, and tell the software side (`sw/hal/soc.h` `CLK_HZ`).
+board, and tell the software side (`make CLK_HZ=...`, `sw/hal/soc.h` `CLK_HZ`).
+Measured (Results table): legacy NPU 25 MHz +12.7 ns, **50 MHz +1.7 ns (supported)**;
+NPU v2.0 25 MHz +12.0 ns (Fmax 42.6 MHz, keep 25 MHz).
 
 ## 5. Program the board
 1. Power the DE2-115, set the RUN/PROG slide switch to **RUN**.
@@ -122,7 +127,7 @@ table - that is the legacy-vs-adaptive NPU comparison on real silicon.
   `sim/tb_soc_top_pipeline.v`). Add a UART print of those words to the
   firmware to read them on the board.
 
-## 7. Power (estimate, then measurement)
+## 7. Power (estimate, then measurement) - see `docs/ENERGY_METHOD.md`
 * Estimate: run the smoke test in Questa with VCD output (`$dumpvars` on
   `fpga_top_pipeline`), then `Processing > Power Analyzer Tool`, input the
   VCD, report *Core Dynamic Thermal Power Dissipation* and *Core Static*.
@@ -132,13 +137,37 @@ table - that is the legacy-vs-adaptive NPU comparison on real silicon.
   supply on the 12 V input (subtract the idle board with an empty design).
   Record idle (reset held) vs running (smoke test in a loop).
 
-## Results (measured 19 Dec 2026 — Quartus Prime 24.1 Lite, `EP4CE115F29C7`)
+## Results (see also `docs/QUARTUS_RESULTS.md`)
 
-> Note: After fixing M9K Block-RAM inference in `rtl/data_mem.v` (`NEURALRV_QUARTUS_BRAM`, 4 byte-lane banks) and `rtl/npu_local_ram.v` (unconditional read + hold mux), plus fixing `core_wbe` declaration order in `rtl/npu_v2/nrv_vmm_axil.v`, all three configurations fit under 18% of Cyclone IV LEs with 0 timing violations. Power numbers below are **Quartus PowerPlay vectorless estimates** (not board-measured).
+**MEASURED with Quartus Prime 24.1 Lite on the student's PC, EP4CE115F29C7, 19 Dec 2026**
+(fitter + Timing Analyzer multicorner; power = **PowerPlay vectorless estimate**, not a board
+measurement). The first compile of the current RTL did **not fit**: `rtl/data_mem.v` (262 kbit)
+and `rtl/npu_local_ram.v` (16 kbit) were not inferred as M9K block RAM, giving 286,003
+flip-flops / 527,079 LEs. Fixed (19 Dec 2026, `docs/RTL_FIXES.md` F6/F7): DMEM as four 8-bit
+RAM lanes under `` `define NEURALRV_QUARTUS_BRAM `` (set in the .qsf), and an unconditional
+synchronous read with an external hold register in `npu_local_ram.v`. Runs 1–4 below are from
+the pre-wave-3 RTL (runs 5–7 with wave-3 PMU/WFI/NPU v2.1 follow below and in `docs/QUARTUS_RESULTS.md`).
 
-| Run | Config | CLK_HZ | LEs (% of 114,480) | Registers | M9K (% of 432) | 9-bit mults (% of 532) | Worst setup slack (slow 85C) | Fmax (slow 85C / 0C) | Board test | Power (PowerPlay vectorless: Total / Core Dyn / Core Stat / I/O) |
-|---|---|---:|---:|---:|---:|---:|---:|---|---|---|
-| 1 | Legacy 4x4 NPU | 25 MHz | 15,186 (13%) | 7,563 | 115 (27%) | 24 (5%) | +12.722 ns (TNS 0) | 52.37 / 56.91 MHz | Pending board | 253.52 mW (83.61 / 103.27 / 66.64 mW) |
-| 2 | Legacy 4x4 NPU | 50 MHz | 15,243 (13%) | 7,526 | 115 (27%) | 24 (5%) | +1.721 ns (TNS 0) | 54.71 / 58.97 MHz | Pending board | 327.58 mW (156.11 / 103.54 / 67.92 mW) |
-| 3 | NPU v2 (`NRV_NPU_V2=1`) | 25 MHz | 20,032 (17%) | 8,965 | 121 (28%) | 40 (8%) | +11.974 ns (TNS 0) | 42.64 / 46.67 MHz | Pending board | 265.61 mW (95.29 / 103.64 / 66.69 mW) |
-| 4 | Legacy 4x4 + `CACHE_SETS=256` (8 KB L1) | 25 MHz | 23,537 (21%) | 11,227 | 139 (32%) | 24 (5%) | +12.386 ns (TNS 0) | 47.11 / 51.06 MHz | Pending board | 276.11 mW (105.29 / 104.08 / 66.75 mW) |
+| Run | Config | Clock | LEs | Regs | M9K | Mem bits | 9-bit mults | Setup slack (slow 85C) | Hold slack | Fmax slow 85C / 0C | PowerPlay total (dyn / static / I/O) |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|
+| 1 | Legacy NPU, CACHE_SETS=16 | 25 MHz | 15,186 (13 %) | 7,563 | 115 (27 %) | 830,464 | 24 | +12.722 ns | +0.302 ns | 52.37 / 56.91 MHz | 253.52 mW (83.61 / 103.27 / 66.64) |
+| 2 | Legacy NPU, CACHE_SETS=16 | 50 MHz | 15,243 (13 %) | 7,526 | 115 (27 %) | 830,464 | 24 | +1.721 ns | +0.345 ns | 54.71 / 58.97 MHz | 327.58 mW (156.11 / 103.54 / 67.92) |
+| 3 | NPU v2.0 (`NRV_NPU_V2`), CACHE_SETS=16 | 25 MHz | 20,032 (17 %) | 8,965 | 121 (28 %) | 830,464 | 40 | +11.974 ns | +0.355 ns | 42.64 / 46.67 MHz | 265.61 mW (95.29 / 103.64 / 66.69) |
+| 4 | Legacy NPU, `CACHE_SETS=256` (8 KB L1) | 25 MHz | 23,537 (21 %) | 11,227 | 139 (32 %) | 1,114,112 | 24 | +12.386 ns | +0.345 ns | 47.11 / 51.06 MHz | 276.11 mW (105.29 / 104.08 / 66.75) |
+| 5 | **Wave-3** Legacy NPU + PMU/WFI | 25 MHz | 16,041 (14 %) | 8,151 | 115 (27 %) | 830,464 | 24 | +12.583 ns | +0.356 ns | 50.85 / 55.29 MHz | 254.35 mW (84.30 / 103.32 / 66.73) |
+| 6 | **Wave-3** Legacy NPU + PMU/WFI | 50 MHz | 16,089 (14 %) | 8,145 | 115 (27 %) | 830,464 | 24 | +2.455 ns | +0.348 ns | 57.00 / 61.63 MHz | 328.67 mW (157.29 / 103.60 / 67.77) |
+| 7 | **Wave-3 NPU v2.1** (`NRV_NPU_V2`) | 25 MHz | 23,402 (20 %) | 11,185 | 122 (28 %) | 830,976 | 40 | +11.972 ns | +0.359 ns | 42.01 / 45.46 MHz | 273.26 mW (102.69 / 103.92 / 66.65) |
+
+Reading: **50 MHz is an officially supported clock for the legacy-NPU build** (positive
+setup slack +1.721 ns at the slow 85C corner, Fmax 54.71 MHz): set `CLK_HZ 50000000` in the
+.qsf and build software with `make CLK_HZ=50000000`. The margin is small (Fmax only 9 %
+above 50 MHz), so re-check slack after RTL changes. The **NPU v2 build stays at 25 MHz**
+(Fmax 42.64 MHz) until the v2.1 `PIPE_RECOMB` pipeline stage is verified in Quartus.
+Board run (LEDs / `NRV OK`) and a measured power number are still to be recorded:
+
+| Run | Board test (LEDG = 0xF, `NRV OK`) | Measured board power (INA226 / bench supply) |
+|---|---|---|
+| 1 | | |
+| 2 | | |
+| 3 | | |
+| 4 | | |

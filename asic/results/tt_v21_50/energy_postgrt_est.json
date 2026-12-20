@@ -1,0 +1,222 @@
+{
+ "rows": [
+  {
+   "workload": "idle (clock running)",
+   "v21_mW": 2.03178,
+   "v21_pJ": null,
+   "v21_pJ_above_idle": null,
+   "v20_mW": 4.066389999999999,
+   "v20_pJ": null,
+   "v20_pJ_above_idle": null
+  },
+  {
+   "workload": "W8A8 + zero-skip, 0%",
+   "v21_mW": 11.4215,
+   "v21_pJ": 14.323274843750001,
+   "v21_pJ_above_idle": 11.775295737499999,
+   "v20_mW": 13.443999999999999,
+   "v20_pJ": 16.85121375,
+   "v20_pJ_above_idle": 11.754248034375
+  },
+  {
+   "workload": "W8A8 + zero-skip, 50%",
+   "v21_mW": 9.995560000000001,
+   "v21_pJ": 12.535056962500002,
+   "v21_pJ_above_idle": 9.987077856250002,
+   "v20_mW": 11.8592,
+   "v20_pJ": 14.864766000000003,
+   "v20_pJ_above_idle": 9.767800284375001
+  },
+  {
+   "workload": "W8A8 + zero-skip, 80%",
+   "v21_mW": 8.22957,
+   "v21_pJ": 10.320395128125002,
+   "v21_pJ_above_idle": 7.772416021874999,
+   "v20_mW": 9.79267,
+   "v20_pJ": 12.274499803125002,
+   "v20_pJ_above_idle": 7.177534087500001
+  },
+  {
+   "workload": "W8A8 dense, zero-skip off",
+   "v21_mW": 11.4892,
+   "v21_pJ": 14.408174875,
+   "v21_pJ_above_idle": 11.860195768750001,
+   "v20_mW": 13.5741,
+   "v20_pJ": 17.014285968750002,
+   "v20_pJ_above_idle": 11.917320253125002
+  },
+  {
+   "workload": "W4A8 + zero-skip, 0%",
+   "v21_mW": 12.1019,
+   "v21_pJ": 7.588269484375002,
+   "v21_pJ_above_idle": 6.314279931250001,
+   "v20_mW": 14.290799999999999,
+   "v20_pJ": 8.9563123125,
+   "v20_pJ_above_idle": 6.4078294546875
+  },
+  {
+   "workload": "W4A8 + zero-skip, 50%",
+   "v21_mW": 10.5282,
+   "v21_pJ": 6.60151040625,
+   "v21_pJ_above_idle": 5.327520853125,
+   "v20_mW": 12.565,
+   "v20_pJ": 7.87472109375,
+   "v20_pJ_above_idle": 5.3262382359375
+  },
+  {
+   "workload": "W4A8 + zero-skip, 80%",
+   "v21_mW": 8.469710000000001,
+   "v21_pJ": 5.3107728484375,
+   "v21_pJ_above_idle": 4.0367832953125,
+   "v20_mW": 10.0952,
+   "v20_pJ": 6.326851125,
+   "v20_pJ_above_idle": 3.7783682671875
+  },
+  {
+   "workload": "W8A8 half width, 0%",
+   "v21_mW": 7.0961799999999995,
+   "v21_pJ": 17.798106462499998,
+   "v21_pJ_above_idle": 12.702148250000002,
+   "v20_mW": 9.40005,
+   "v20_pJ": 23.564750343750003,
+   "v20_pJ_above_idle": 13.3708189125
+  },
+  {
+   "workload": "byte-serial job K=64 + POST",
+   "v21_mW": 2.38258,
+   "v21_pJ": 389.9613359375,
+   "v21_pJ_above_idle": 57.416093750000016,
+   "v20_mW": 4.36121,
+   "v20_pJ": 710.7409421875001,
+   "v20_pJ_above_idle": 48.04644687500006
+  },
+  {
+   "workload": "BP cheap pass (hi plane), 0%",
+   "v21_mW": 11.8002,
+   "v21_pJ": 7.399094156250001,
+   "v21_pJ_above_idle": 6.125104603125
+  },
+  {
+   "workload": "BP escalation lo pass only, 0%",
+   "v21_mW": 11.9537,
+   "v21_pJ": 7.495343453125,
+   "v21_pJ_above_idle": 6.2213539
+  },
+  {
+   "workload": "BP escalated layer (hi + lo), 0%",
+   "v21_pJ": 14.894437609375,
+   "v21_pJ_above_idle": 12.346458503125
+  },
+  {
+   "workload": "BP cheap pass (hi plane), 50%",
+   "v21_mW": 10.244100000000001,
+   "v21_pJ": 6.423370828125001,
+   "v21_pJ_above_idle": 5.1493812750000005
+  },
+  {
+   "workload": "BP escalation lo pass only, 50%",
+   "v21_mW": 10.4478,
+   "v21_pJ": 6.551097093750001,
+   "v21_pJ_above_idle": 5.277107540625001
+  },
+  {
+   "workload": "BP escalated layer (hi + lo), 50%",
+   "v21_pJ": 12.974467921875002,
+   "v21_pJ_above_idle": 10.426488815625001
+  }
+ ],
+ "break_even": {
+  "0%": [
+   {
+    "reference": "v2.1 chip, W8A8 (same chip)",
+    "basis": "chip",
+    "E_ref": 14.323274843750001,
+    "E_cheap": 7.399094156250001,
+    "E_esc_adds": 7.495343453125,
+    "p_star_reuse": 0.9237976526096522,
+    "E_W4A8": 7.588269484375002,
+    "E_W8A8": 14.323274843750001,
+    "p_star_full_recompute": 0.4702140699557851
+   },
+   {
+    "reference": "v2.1 chip, W8A8 (same chip)",
+    "basis": "above idle",
+    "E_ref": 11.775295737499999,
+    "E_cheap": 6.125104603125,
+    "E_esc_adds": 6.2213539,
+    "p_star_reuse": 0.908193172289234,
+    "E_W4A8": 6.314279931250001,
+    "E_W8A8": 11.775295737499999,
+    "p_star_full_recompute": 0.46376888767716173
+   },
+   {
+    "reference": "v2.0 INT8-only baseline chip, W8A8",
+    "basis": "chip",
+    "E_ref": 13.540885312499999,
+    "E_cheap": 7.399094156250001,
+    "E_esc_adds": 7.495343453125,
+    "p_star_reuse": 0.8194142396089038,
+    "E_W4A8": 7.588269484375002,
+    "E_W8A8": 14.323274843750001,
+    "p_star_full_recompute": 0.41559042139880714
+   },
+   {
+    "reference": "v2.0 INT8-only baseline chip, W8A8",
+    "basis": "above idle",
+    "E_ref": 7.917613725000002,
+    "E_cheap": 6.125104603125,
+    "E_esc_adds": 6.2213539,
+    "p_star_reuse": 0.28812203110242635,
+    "E_W4A8": 6.314279931250001,
+    "E_W8A8": 11.775295737499999,
+    "p_star_full_recompute": 0.136160808993015
+   }
+  ],
+  "50%": [
+   {
+    "reference": "v2.1 chip, W8A8 (same chip)",
+    "basis": "chip",
+    "E_ref": 12.535056962500002,
+    "E_cheap": 6.423370828125001,
+    "E_esc_adds": 6.551097093750001,
+    "p_star_reuse": 0.9329255919906584,
+    "E_W4A8": 6.60151040625,
+    "E_W8A8": 12.535056962500002,
+    "p_star_full_recompute": 0.47335617013954207
+   },
+   {
+    "reference": "v2.1 chip, W8A8 (same chip)",
+    "basis": "above idle",
+    "E_ref": 9.987077856250002,
+    "E_cheap": 5.1493812750000005,
+    "E_esc_adds": 5.277107540625001,
+    "p_star_reuse": 0.9167326123274423,
+    "E_W4A8": 5.327520853125,
+    "E_W8A8": 9.987077856250002,
+    "p_star_full_recompute": 0.4665585940344913
+   },
+   {
+    "reference": "v2.0 INT8-only baseline chip, W8A8",
+    "basis": "chip",
+    "E_ref": 11.804147381249999,
+    "E_cheap": 6.423370828125001,
+    "E_esc_adds": 6.551097093750001,
+    "p_star_reuse": 0.8213550304816069,
+    "E_W4A8": 6.60151040625,
+    "E_W8A8": 12.535056962500002,
+    "p_star_full_recompute": 0.415046935212521
+   },
+   {
+    "reference": "v2.0 INT8-only baseline chip, W8A8",
+    "basis": "above idle",
+    "E_ref": 6.18087579375,
+    "E_cheap": 5.1493812750000005,
+    "E_esc_adds": 5.277107540625001,
+    "p_star_reuse": 0.19546588937390377,
+    "E_W4A8": 5.327520853125,
+    "E_W8A8": 9.987077856250002,
+    "p_star_full_recompute": 0.08544590849374058
+   }
+  ]
+ }
+}

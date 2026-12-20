@@ -31,51 +31,60 @@ module data_mem #(
     input  wire [3:0]  wstrb, // Per-byte write enable mask (from AXI WSTRB)
     input  wire [31:0] addr,  // 32-bit byte-addressed memory pointer
     input  wire [31:0] wdata, // 32-bit store data word
-    output reg  [31:0] rdata  // 32-bit registered read data word
+    output reg  [31:0] rdata  // 32-bit read data word (registered: 1-cycle latency)
 );
 
-    // -------------------------------------------------------------------------
-    // Memory Storage Array: DEPTH_WORDS x 32 bits
-    // -------------------------------------------------------------------------
 `ifdef NEURALRV_QUARTUS_BRAM
-    // Cyclone IV Quartus Verilog-2001 does not infer byte-enabled M9K from
-    // partial-slice writes into a single reg [31:0] array; four 8-bit banks
-    // infer 4x altsyncram M9Ks with 0 logic registers.
-    reg [7:0] mem0 [0:DEPTH_WORDS-1];
-    reg [7:0] mem1 [0:DEPTH_WORDS-1];
-    reg [7:0] mem2 [0:DEPTH_WORDS-1];
-    reg [7:0] mem3 [0:DEPTH_WORDS-1];
-    reg [31:0] init_buf [0:DEPTH_WORDS-1];
-    integer i, chunk;
-
+    // -------------------------------------------------------------------------
+    // FPGA path (Quartus, `define NEURALRV_QUARTUS_BRAM in the .qsf; Dec 2026).
+    // Quartus Prime 24.1 / Cyclone IV did NOT infer M9K block RAM from the single
+    // 32-bit array with byte-slice writes below: the first DE2-115 compile turned
+    // DMEM into ~262k flip-flops (286,003 FFs / 527,079 LEs, no fit). Four
+    // independent 8-bit lanes, each a plain "write-enable + synchronous read" RAM,
+    // infer cleanly (one M9K group per lane). Initial contents: one file per lane,
+    // <INIT_HEX>.lane0 .. .lane3 (two hex digits per line, lane0 = bits 7:0),
+    // written by scripts/elf2hex.py --lanes and sdk/tools/flash_jtag.py.
+    // Behaviour (1-cycle read latency, byte enables, read-before-write) is the
+    // same as the simulation path.
+    // -------------------------------------------------------------------------
+    localparam AW = $clog2(DEPTH_WORDS);
+    (* ramstyle = "M9K" *) reg [7:0] mem_lane0 [0:DEPTH_WORDS-1];
+    (* ramstyle = "M9K" *) reg [7:0] mem_lane1 [0:DEPTH_WORDS-1];
+    (* ramstyle = "M9K" *) reg [7:0] mem_lane2 [0:DEPTH_WORDS-1];
+    (* ramstyle = "M9K" *) reg [7:0] mem_lane3 [0:DEPTH_WORDS-1];
     generate
-        if (INIT_HEX != "") begin : g_init
+        if (INIT_HEX != "") begin : g_init_lanes
             initial begin
-                $readmemh(INIT_HEX, init_buf);
-                for (chunk = 0; chunk < DEPTH_WORDS; chunk = chunk + 4096) begin
-                    for (i = 0; i < 4096; i = i + 1) begin
-                        if (chunk + i < DEPTH_WORDS) begin
-                            mem0[chunk + i] = init_buf[chunk + i][ 7: 0];
-                            mem1[chunk + i] = init_buf[chunk + i][15: 8];
-                            mem2[chunk + i] = init_buf[chunk + i][23:16];
-                            mem3[chunk + i] = init_buf[chunk + i][31:24];
-                        end
-                    end
-                end
+                $readmemh({INIT_HEX, ".lane0"}, mem_lane0);
+                $readmemh({INIT_HEX, ".lane1"}, mem_lane1);
+                $readmemh({INIT_HEX, ".lane2"}, mem_lane2);
+                $readmemh({INIT_HEX, ".lane3"}, mem_lane3);
             end
         end
     endgenerate
-
-    wire [$clog2(DEPTH_WORDS)-1:0] windex = addr[$clog2(DEPTH_WORDS)+1:2];
-
+    wire [AW-1:0] windex = addr[AW+1:2];
+    reg  [7:0] q0, q1, q2, q3;
     always @(posedge clk) begin
-        if (we && wstrb[0]) mem0[windex] <= wdata[ 7: 0];
-        if (we && wstrb[1]) mem1[windex] <= wdata[15: 8];
-        if (we && wstrb[2]) mem2[windex] <= wdata[23:16];
-        if (we && wstrb[3]) mem3[windex] <= wdata[31:24];
-        if (re) rdata <= {mem3[windex], mem2[windex], mem1[windex], mem0[windex]};
+        if (we && wstrb[0]) mem_lane0[windex] <= wdata[ 7: 0];
+        if (re) q0 <= mem_lane0[windex];
     end
+    always @(posedge clk) begin
+        if (we && wstrb[1]) mem_lane1[windex] <= wdata[15: 8];
+        if (re) q1 <= mem_lane1[windex];
+    end
+    always @(posedge clk) begin
+        if (we && wstrb[2]) mem_lane2[windex] <= wdata[23:16];
+        if (re) q2 <= mem_lane2[windex];
+    end
+    always @(posedge clk) begin
+        if (we && wstrb[3]) mem_lane3[windex] <= wdata[31:24];
+        if (re) q3 <= mem_lane3[windex];
+    end
+    always @(*) rdata = {q3, q2, q1, q0};
 `else
+    // -------------------------------------------------------------------------
+    // Memory Storage Array: DEPTH_WORDS x 32 bits
+    // -------------------------------------------------------------------------
     reg [31:0] mem [0:DEPTH_WORDS-1];
     integer i;
 
@@ -114,6 +123,7 @@ module data_mem #(
             rdata <= mem[windex];
         end
     end
+
 `endif
 
 endmodule

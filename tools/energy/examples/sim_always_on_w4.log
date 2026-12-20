@@ -1,0 +1,17 @@
+[ADXL345] 256 waveform samples from /home/claude/neuralrv/sdk/examples/always_on_vibration/adxl_wave.hex
+[TB] DMEM preloaded from /home/claude/neuralrv/sdk/build/simapps/always_on_vibration-vibnet_cwru_s_w4/always_on_vibration.dmem.hex
+[TB] firmware /home/claude/neuralrv/sdk/build/sim/verilator/firmware.hex, max 80000000 cycles
+[UART] always_on_vibration: model vibnet_cwru_s_w4, 1024-sample windows, sample 600 us, gap 0 ms
+[UART] accelerometer ADXL345, INA226 present
+[UART] win 0: class 9 (OR021) ALARM action EXIT margin 0 | inference 4973178 cyc | active 5733611 sleep 299705 (gated 299065) cyc, duty 95.0 % | 3300 mV 50220 uA | label 9, golden 9 match
+[UART] win 1: class 3 (B021) ALARM action EXIT margin 0 | inference 4963584 cyc | active 5724006 sleep 299705 (gated 299065) cyc, duty 95.0 % | 3300 mV 52750 uA | label 3, golden 3 match
+[UART] win 2: class 3 (B021) ALARM action EXIT margin 0 | inference 4970630 cyc | active 5731052 sleep 299705 (gated 299065) cyc, duty 95.0 % | 3300 mV 52750 uA | label 1, golden 3 match
+[UART] win 3: class 4 (IR007) ALARM action EXIT margin 0 | inference 4964217 cyc | active 5724639 sleep 299705 (gated 299065) cyc, duty 95.0 % | 3300 mV 45770 uA | label 5, golden 4 match
+[UART] summary: 4 windows, avg inference 4967902 cycles, actions EXIT 4 ESCALATE 0 ACCEPT_CHEAP 0 SKIP 0
+[UART] PMU: active 22913308 sleep 1198820 gated 1196260 wakeups 256 npu_on 0 -> duty 95.0 %
+[UART] ENERGY_CSV,windows=4,active=22913308,sleep=1198820,gated=1196260,npu_on=0,inferences=4,inf_cycles=19871609
+[UART] ALWAYS-ON PASSED
+[TB] low power: cpu0 sleep 1198820 cycles, clock-enable low 1196260, gclk edges 26644844 of 26644853; cpu1 clock-enable low 26644785 cycles
+[TB] ADXL345 model served 256 samples
+[TB] exit(0) after 26644853 cycles (1065794 us @ 25000000 Hz), instret=15237864
+- /home/claude/neuralrv/sdk/sim/tb_sdk.v:136: Verilog $finish

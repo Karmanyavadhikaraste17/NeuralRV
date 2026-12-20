@@ -29,3 +29,41 @@ P3 SDK: sdk/ (new), sw/hal/*, sw/main.c, sw/crt0.s, sw/link.ld, sw/Makefile, sw/
 P4 adaptive VMM: rtl/npu_v2/, sim/npu_v2/
 P5 VexRiscv+LiteX: litex/
 Nobody runs git add/commit/checkout/reset. Read anything; write only what you own. Scratch work in your own folder under /tmp/claude-0/s/200031737368/scratchpad/<phase>/.
+
+---------------------------------------------------------------------------
+# Wave 3 additions (flagship work, 19 Dec 2026)
+
+## 5. Bit-plane weights and partial-sum-reuse escalation (the Gap-1 contribution)
+INT8 weights used with bit-plane escalation are quantized symmetric per channel to [-119, 119].
+Split each weight w into two signed 4-bit planes:
+   hi = floor((w + 8) / 16)      (arithmetic: (w + 8) >> 4)   -> hi in [-7, 7]
+   lo = w - 16*hi                                            -> lo in [-8, 7]
+   so w == 16*hi + lo exactly.
+Packing: a weight row is stored as two planes, each packed two nibbles per byte exactly like the
+INT4 format of section 2 (low nibble = even output channel). Total storage = 8 bits/weight (no extra copy).
+Cheap pass:      acc_hi[r] = sum_k hi[r][k] * x[k]              (raw, x is int8, zero-point folded into bias)
+                 acc_cheap = 16*acc_hi + bias  -> requant with the SAME M0/shift as the INT8 layer
+Escalation:      acc_lo[r] = sum_k lo[r][k] * x[k]
+                 acc_full  = 16*acc_hi + acc_lo + bias  == exact INT8 result (bit-identical to W8A8)
+Escalation therefore costs only the low-plane MACs; the high-plane partial sums are reused.
+Confidence/exit rule (section 3) is evaluated on the cheap-pass outputs; policy:
+   EXIT if margin >= threshold; ESCALATE if margin < threshold and energy_level >= min_level;
+   otherwise ACCEPT_CHEAP (log as low-confidence). A third action SKIP (do not infer) may be issued by
+   firmware when energy_level < skip_level.
+
+## 6. Replaceable NN backend hook (so CPU / legacy NPU / VMM / CFU backends plug into generated models)
+sw/nrv_nn exposes (weak default = portable C):
+   void nrv_backend_matvec_s8(const int8_t *W, const int8_t *x, int32_t *acc, int rows, int cols);
+      acc[r] = sum_{c<cols} W[r*cols + c] * x[c]   (overwrite acc; raw int32, no bias/zp)
+   void nrv_backend_matvec_bp(const uint8_t *Whi_packed, const uint8_t *Wlo_packed, const int8_t *x,
+                              int32_t *acc_hi, int32_t *acc_lo, int rows, int cols, int do_lo);
+      bit-plane version (section 5); if do_lo==0 only acc_hi is produced.
+All FC / conv (im2col) inner products in nrv_nn must go through these hooks. Backends override them
+with strong definitions (e.g. litex/sw/backend_cfu.c, sdk/drivers/backend_vmm.c).
+
+## 7. Ownership for wave 3
+A (adaptive VMM v2.1): rtl/npu_v2/, sim/npu_v2/, CONTRACTS.md sections 5 only if a correction is needed (tell coordinator)
+B (ML): compiler/, models/, sw/nrv_nn/, sw/compiled_model.c, sw/*.py
+C (LiteX main platform): litex/, sdk/targets/litex/ (new), arduino/ (new LiteX variant only), ONE include line in sdk/Makefile
+D (always-on system + energy): rtl/ except rtl/npu_v2, sim/ except sim/npu_v2, sdk/ except sdk/targets and sdk/Makefile include line from C, tools/energy/ (new), scripts/
+Nobody runs git write commands. Read anything. Scratch: /tmp/claude-0/s/200031737368/scratchpad/<letter>/

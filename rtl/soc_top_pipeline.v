@@ -22,7 +22,7 @@
 // Architectural Purpose:
 //   Integrates the complete dual-core pipelined RV32IM processor system with an
 //   on-chip neural processing unit (NPU), multi-master AXI4 arbitration hierarchy,
-//   centralized 14-slave AXI4 interconnect, split instruction and shared data
+//   centralized 15-slave AXI4 interconnect, split instruction and shared data
 //   memories, hardware accelerators, and standard communication peripherals.
 //
 // Subsystem Architecture & Key Features:
@@ -37,7 +37,7 @@
 //      - Level 1 (CPU Arbiter): Arbitrates between CPU0 and CPU1 data masters.
 //      - Level 2 (Main Arbiter): Arbitrates among the merged CPU data bus, dedicated
 //        NPU DMA master, and USB host master, routing active requests to the crossbar.
-//   3. AXI4 Interconnect: 1 master -> 14 slaves (address map below is the RTL
+//   3. AXI4 Interconnect: 1 master -> 15 slaves (address map below is the RTL
 //      decode in axi4_interconnect.v; single source of truth: docs/MEMORY_MAP.md)
 //      - S0:  On-Chip Data RAM (DMEM, 32 KB, aliased) [0x0000_0000 - 0x3FFF_FFFF]
 //      - S7:  SDRAM bridge (no board pins yet!)    [0x4000_0000 - 0x5FFF_FFFF]
@@ -47,6 +47,7 @@
 //      - S3:  Timer (mtime/mtimecmp)               [0x8000_2000 - 0x8000_2FFF]
 //      - S4:  NPU (4x4 INT8)                       [0x8000_3000 - 0x8000_3FFF]
 //      - S5:  8-Digit 7-Segment Display            [0x8000_4000 - 0x8000_4FFF]
+//      - S14: Power-management unit (PMU)          [0x8000_5000 - 0x8000_5FFF]
 //      - S13: DMA configuration registers          [0x8000_6000 - 0x8000_6FFF]
 //      - S8:  L2 Cache (STUB, returns 0xDEADBEEF)  [0x9000_0000 - 0x9FFF_FFFF]
 //      - S9:  SD/MMC (STUB)                        [0xA000_0000 - 0xA000_0FFF]
@@ -308,13 +309,35 @@ module soc_top_pipeline #(
     wire S13_ARVALID, S13_ARREADY;
     wire [ID_WIDTH-1:0] S13_RID;  wire [31:0] S13_RDATA; wire [1:0] S13_RRESP; wire S13_RLAST, S13_RVALID, S13_RREADY;
 
+    // S14: power-management unit (0x8000_5000, Dec 2026)
+    wire [ID_WIDTH-1:0] S14_AWID;  wire [31:0] S14_AWADDR; wire [7:0] S14_AWLEN; wire [2:0] S14_AWSIZE; wire [1:0] S14_AWBURST;
+    wire S14_AWLOCK; wire [3:0] S14_AWCACHE; wire [2:0] S14_AWPROT; wire [3:0] S14_AWQOS;
+    wire S14_AWVALID, S14_AWREADY;
+    wire [31:0] S14_WDATA; wire [3:0] S14_WSTRB; wire S14_WLAST, S14_WVALID, S14_WREADY;
+    wire [ID_WIDTH-1:0] S14_BID;  wire [1:0] S14_BRESP; wire S14_BVALID, S14_BREADY;
+    wire [ID_WIDTH-1:0] S14_ARID;  wire [31:0] S14_ARADDR; wire [7:0] S14_ARLEN; wire [2:0] S14_ARSIZE; wire [1:0] S14_ARBURST;
+    wire S14_ARLOCK; wire [3:0] S14_ARCACHE; wire [2:0] S14_ARPROT; wire [3:0] S14_ARQOS;
+    wire S14_ARVALID, S14_ARREADY;
+    wire [ID_WIDTH-1:0] S14_RID;  wire [31:0] S14_RDATA; wire [1:0] S14_RRESP; wire S14_RLAST, S14_RVALID, S14_RREADY;
+
+    // -------------------------------------------------------------------------
+    // Low power (Dec 2026): block clock gates driven by the PMU. FPGA build:
+    // gclk = clk (accounting only); `NRV_ASIC: ICG cells (rtl/nrv_clk_gate.v).
+    // -------------------------------------------------------------------------
+    wire [2:0] blk_clk_en;              // b0 NPU, b1 DMA, b2 SEG7 (after auto-wake)
+    wire       clk_npu, clk_dma, clk_seg7;
+    wire       cpu0_sleeping, cpu1_sleeping, cpu0_clk_gated, cpu1_clk_gated, cpu1_halt;
+    nrv_clk_gate u_cg_npu  (.clk(clk), .en(blk_clk_en[0]), .gclk(clk_npu));
+    nrv_clk_gate u_cg_dma  (.clk(clk), .en(blk_clk_en[1]), .gclk(clk_dma));
+    nrv_clk_gate u_cg_seg7 (.clk(clk), .en(blk_clk_en[2]), .gclk(clk_seg7));
+
     // -------------------------------------------------------------------------
     // AXI4 Direct Memory Access (DMA) Master Engine
     // Streams weight matrices and activation feature maps directly between
     // memory and NPU scratchpad RAMs using high-efficiency AXI4 bursts.
     // -------------------------------------------------------------------------
     axi4_dma #(.ID_WIDTH(ID_WIDTH)) u_dma (
-        .clk(clk), .rst_n(rst_n),
+        .clk(clk_dma), .rst_n(rst_n),
         // Configuration slave = interconnect S13 @ 0x8000_6000 (FIX Dec 2026:
         // this port used to be tied off, so DMA_* registers in soc.h were unreachable)
         .S_AWID(S13_AWID), .S_AWADDR(S13_AWADDR), .S_AWLEN(S13_AWLEN), .S_AWSIZE(S13_AWSIZE), .S_AWBURST(S13_AWBURST), .S_AWLOCK(S13_AWLOCK), .S_AWCACHE(S13_AWCACHE), .S_AWPROT(S13_AWPROT), .S_AWQOS(S13_AWQOS), .S_AWVALID(S13_AWVALID), .S_AWREADY(S13_AWREADY),
@@ -472,6 +495,7 @@ module soc_top_pipeline #(
         .M_D_RDATA(M0_RDATA), .M_D_RRESP(M0_RRESP), .M_D_RLAST(M0_RLAST), .M_D_RVALID(M0_RVALID), .M_D_RREADY(M0_RREADY),
         .ext_irq(ext_irq_agg), .tmr_irq(timer_irq), .npu_irq(dma_irq),
         .cycle_count(cycle_count), .instr_count(instr_count),
+        .halt_req(1'b0), .sleeping(cpu0_sleeping), .clk_gated(cpu0_clk_gated),
         .npu_start_pulse(npu_start_pulse_0), .npu_swap_pulse(), .custom_dma_src(custom_dma_src_0), .custom_dma_dst(custom_dma_dst_0), .custom_dma_cfg(custom_dma_cfg_0)
     );
 
@@ -491,6 +515,7 @@ module soc_top_pipeline #(
         .M_D_RDATA(M1_RDATA), .M_D_RRESP(M1_RRESP), .M_D_RLAST(M1_RLAST), .M_D_RVALID(M1_RVALID), .M_D_RREADY(M1_RREADY),
         .ext_irq(ext_irq_agg), .tmr_irq(timer_irq), .npu_irq(dma_irq),
         .cycle_count(), .instr_count(),
+        .halt_req(cpu1_halt), .sleeping(cpu1_sleeping), .clk_gated(cpu1_clk_gated),
         .npu_start_pulse(npu_start_pulse_1), .npu_swap_pulse(), .custom_dma_src(custom_dma_src_1), .custom_dma_dst(custom_dma_dst_1), .custom_dma_cfg(custom_dma_cfg_1)
     );
 
@@ -609,7 +634,7 @@ module soc_top_pipeline #(
     );
 
     // =========================================================================
-    // High-Performance 13-Slave AXI4 Crossbar Interconnect (u_interconnect)
+    // High-Performance 15-Slave AXI4 Crossbar Interconnect (u_interconnect)
     // =========================================================================
     // Routes high-speed burst transactions from the active system bus master
     // (MAIN_*) to the target peripheral or memory slave based on high-order
@@ -708,7 +733,12 @@ module soc_top_pipeline #(
         .S13_WDATA(S13_WDATA), .S13_WSTRB(S13_WSTRB), .S13_WLAST(S13_WLAST), .S13_WVALID(S13_WVALID), .S13_WREADY(S13_WREADY),
         .S13_BID(S13_BID), .S13_BRESP(S13_BRESP), .S13_BVALID(S13_BVALID), .S13_BREADY(S13_BREADY),
         .S13_ARID(S13_ARID), .S13_ARADDR(S13_ARADDR), .S13_ARLEN(S13_ARLEN), .S13_ARSIZE(S13_ARSIZE), .S13_ARBURST(S13_ARBURST), .S13_ARLOCK(S13_ARLOCK), .S13_ARCACHE(S13_ARCACHE), .S13_ARPROT(S13_ARPROT), .S13_ARQOS(S13_ARQOS), .S13_ARVALID(S13_ARVALID), .S13_ARREADY(S13_ARREADY),
-        .S13_RID(S13_RID), .S13_RDATA(S13_RDATA), .S13_RRESP(S13_RRESP), .S13_RLAST(S13_RLAST), .S13_RVALID(S13_RVALID), .S13_RREADY(S13_RREADY)
+        .S13_RID(S13_RID), .S13_RDATA(S13_RDATA), .S13_RRESP(S13_RRESP), .S13_RLAST(S13_RLAST), .S13_RVALID(S13_RVALID), .S13_RREADY(S13_RREADY),
+        .S14_AWID(S14_AWID), .S14_AWADDR(S14_AWADDR), .S14_AWLEN(S14_AWLEN), .S14_AWSIZE(S14_AWSIZE), .S14_AWBURST(S14_AWBURST), .S14_AWLOCK(S14_AWLOCK), .S14_AWCACHE(S14_AWCACHE), .S14_AWPROT(S14_AWPROT), .S14_AWQOS(S14_AWQOS), .S14_AWVALID(S14_AWVALID), .S14_AWREADY(S14_AWREADY),
+        .S14_WDATA(S14_WDATA), .S14_WSTRB(S14_WSTRB), .S14_WLAST(S14_WLAST), .S14_WVALID(S14_WVALID), .S14_WREADY(S14_WREADY),
+        .S14_BID(S14_BID), .S14_BRESP(S14_BRESP), .S14_BVALID(S14_BVALID), .S14_BREADY(S14_BREADY),
+        .S14_ARID(S14_ARID), .S14_ARADDR(S14_ARADDR), .S14_ARLEN(S14_ARLEN), .S14_ARSIZE(S14_ARSIZE), .S14_ARBURST(S14_ARBURST), .S14_ARLOCK(S14_ARLOCK), .S14_ARCACHE(S14_ARCACHE), .S14_ARPROT(S14_ARPROT), .S14_ARQOS(S14_ARQOS), .S14_ARVALID(S14_ARVALID), .S14_ARREADY(S14_ARREADY),
+        .S14_RID(S14_RID), .S14_RDATA(S14_RDATA), .S14_RRESP(S14_RRESP), .S14_RLAST(S14_RLAST), .S14_RVALID(S14_RVALID), .S14_RREADY(S14_RREADY)
 
     );
 
@@ -788,7 +818,7 @@ module soc_top_pipeline #(
 `else
     axi4_npu_slave #(.ID_WIDTH(ID_WIDTH), .ARRAY_SIZE(4), .DATA_WIDTH(8), .ACCUM_WIDTH(32)) u_npu (
 `endif
-        .clk(clk), .rst_n(rst_n),
+        .clk(clk_npu), .rst_n(rst_n),
         .S_AWID(S4_AWID), .S_AWADDR(S4_AWADDR), .S_AWLEN(S4_AWLEN), .S_AWSIZE(S4_AWSIZE), .S_AWBURST(S4_AWBURST), .S_AWLOCK(S4_AWLOCK), .S_AWCACHE(S4_AWCACHE), .S_AWPROT(S4_AWPROT), .S_AWQOS(S4_AWQOS), .S_AWVALID(S4_AWVALID), .S_AWREADY(S4_AWREADY),
         .S_WDATA(S4_WDATA), .S_WSTRB(S4_WSTRB), .S_WLAST(S4_WLAST), .S_WVALID(S4_WVALID), .S_WREADY(S4_WREADY),
         .S_BID(S4_BID), .S_BRESP(S4_BRESP), .S_BVALID(S4_BVALID), .S_BREADY(S4_BREADY),
@@ -798,13 +828,36 @@ module soc_top_pipeline #(
     );
 
     axi4_seg7_slave #(.ID_WIDTH(ID_WIDTH)) u_seg7 (
-        .clk(clk), .rst_n(rst_n),
+        .clk(clk_seg7), .rst_n(rst_n),
         .S_AWID(S5_AWID), .S_AWADDR(S5_AWADDR), .S_AWLEN(S5_AWLEN), .S_AWSIZE(S5_AWSIZE), .S_AWBURST(S5_AWBURST), .S_AWLOCK(S5_AWLOCK), .S_AWCACHE(S5_AWCACHE), .S_AWPROT(S5_AWPROT), .S_AWQOS(S5_AWQOS), .S_AWVALID(S5_AWVALID), .S_AWREADY(S5_AWREADY),
         .S_WDATA(S5_WDATA), .S_WSTRB(S5_WSTRB), .S_WLAST(S5_WLAST), .S_WVALID(S5_WVALID), .S_WREADY(S5_WREADY),
         .S_BID(S5_BID), .S_BRESP(S5_BRESP), .S_BVALID(S5_BVALID), .S_BREADY(S5_BREADY),
         .S_ARID(S5_ARID), .S_ARADDR(S5_ARADDR), .S_ARLEN(S5_ARLEN), .S_ARSIZE(S5_ARSIZE), .S_ARBURST(S5_ARBURST), .S_ARLOCK(S5_ARLOCK), .S_ARCACHE(S5_ARCACHE), .S_ARPROT(S5_ARPROT), .S_ARQOS(S5_ARQOS), .S_ARVALID(S5_ARVALID), .S_ARREADY(S5_ARREADY),
         .S_RID(S5_RID), .S_RDATA(S5_RDATA), .S_RRESP(S5_RRESP), .S_RLAST(S5_RLAST), .S_RVALID(S5_RVALID), .S_RREADY(S5_RREADY),
         .hex0(hex0), .hex1(hex1), .hex2(hex2), .hex3(hex3), .hex4(hex4), .hex5(hex5), .hex6(hex6), .hex7(hex7)
+    );
+
+    // -------------------------------------------------------------------------
+    // S14: Power-management unit (0x8000_5000) - clock enables, duty-cycle
+    // counters, ENERGY_LEVEL / POLICY for the always-on application (Dec 2026)
+    // -------------------------------------------------------------------------
+    wire [2:0] blk_activity;
+    assign blk_activity[0] = S4_AWVALID | S4_WVALID | S4_ARVALID | S4_BVALID | S4_RVALID;
+    assign blk_activity[1] = S13_AWVALID | S13_WVALID | S13_ARVALID | S13_BVALID | S13_RVALID |
+                             DMA_AWVALID | DMA_WVALID | DMA_ARVALID | DMA_BVALID | DMA_RVALID |
+                             npu_start_trigger;
+    assign blk_activity[2] = S5_AWVALID | S5_WVALID | S5_ARVALID | S5_BVALID | S5_RVALID;
+    axi4_pmu_slave #(.ID_WIDTH(ID_WIDTH)) u_pmu (
+        .clk(clk), .rst_n(rst_n),
+        .S_AWID(S14_AWID), .S_AWADDR(S14_AWADDR), .S_AWLEN(S14_AWLEN), .S_AWSIZE(S14_AWSIZE), .S_AWBURST(S14_AWBURST), .S_AWLOCK(S14_AWLOCK), .S_AWCACHE(S14_AWCACHE), .S_AWPROT(S14_AWPROT), .S_AWQOS(S14_AWQOS), .S_AWVALID(S14_AWVALID), .S_AWREADY(S14_AWREADY),
+        .S_WDATA(S14_WDATA), .S_WSTRB(S14_WSTRB), .S_WLAST(S14_WLAST), .S_WVALID(S14_WVALID), .S_WREADY(S14_WREADY),
+        .S_BID(S14_BID), .S_BRESP(S14_BRESP), .S_BVALID(S14_BVALID), .S_BREADY(S14_BREADY),
+        .S_ARID(S14_ARID), .S_ARADDR(S14_ARADDR), .S_ARLEN(S14_ARLEN), .S_ARSIZE(S14_ARSIZE), .S_ARBURST(S14_ARBURST), .S_ARLOCK(S14_ARLOCK), .S_ARCACHE(S14_ARCACHE), .S_ARPROT(S14_ARPROT), .S_ARQOS(S14_ARQOS), .S_ARVALID(S14_ARVALID), .S_ARREADY(S14_ARREADY),
+        .S_RID(S14_RID), .S_RDATA(S14_RDATA), .S_RRESP(S14_RRESP), .S_RLAST(S14_RLAST), .S_RVALID(S14_RVALID), .S_RREADY(S14_RREADY),
+        .cpu0_sleeping(cpu0_sleeping), .cpu1_sleeping(cpu1_sleeping),
+        .cpu0_gated(cpu0_clk_gated), .cpu1_gated(cpu1_clk_gated),
+        .blk_activity(blk_activity), .blk_clk_en(blk_clk_en), .cpu1_halt(cpu1_halt),
+        .energy_level_o(), .mark_o()
     );
 
     wire usb_irq;

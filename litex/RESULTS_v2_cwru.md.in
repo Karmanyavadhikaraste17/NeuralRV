@@ -1,0 +1,34 @@
+### What the whole-model runs show
+
+1. **The coupling choice is capped by the CPU-side work.** Every coupling leaves the same
+   ~1.0-1.2 M cycles of im2col, requantisation, pooling and argmax on the VexRiscv (Table 6,
+   *CPU rest*). With SW the hook is 62-70% of an inference. With the best coupling it is only 27-36%. So
+   the end-to-end gain is **1.9-2.3x**, while the same layers in isolation reach 3-12x. Even an infinitely
+   fast NPU would stop at about **3.3x** on vibnet_cwru_s. The next speed-up for this model is therefore
+   im2col/requant on the accelerator side (the VMM's XMEM streaming + its requant unit, or
+   a CFU im2col op), not a better coupling.
+2. **Best single coupling per model:** W8A8 -> `TIGHT_BUF` (1.61 M cycles, 2.28x). The 8x15 first conv
+   (256 calls, ragged rows) is 1.6x faster in the CFU weight buffer than on the bus. Packed-int4 (`_w4`) ->
+   `LOOSE_DMA` (1.42 M, 2.13x): the CFU has **no weight buffer for nibble-packed weights**, so its
+   int4 path streams from the D$ on every call, while the VMM keeps the packed planes resident
+   and does 8 rows per pass. Bit-plane cascade (`_bp`, sample 0 exits after the cheap pass) ->
+   `TIGHT_BUF` (1.55 M, 1.92x), because its first conv is a plain INT8 layer.
+3. **Per layer (Table 7), the crossover rule of section 3 holds for INT8.** The two wide re-used convs
+   (16x80, 16x48) go loose (1.3-1.6x faster than the CFU). The small re-used ones go `TIGHT_BUF`. The
+   single-use FC goes `TIGHT`. The shape policy picks the per-layer winner for 4 of 5 INT8 matrices.
+   The miss is W3 (16x48x32): it picks TIGHT_BUF at 58.9 k, where LOOSE_DMA takes 45.7 k.
+4. **The policy is wrong for packed-int4 weights.** It maps "re-used and fits WBUF" to the CFU, but
+   the CFU has no int4 WBUF. Loose wins every re-used int4 matrix, by 1.4-2.2x. The fix is a one-line
+   rule in `nrv_backend_matvec_bp`: *re-used AND fits WMEM -> loose*. It is not applied yet, so the
+   HYBRID rows of `CWRU_S_W4` show the unfixed policy.
+5. **Hybrid dispatch has a measurable per-call cost that is not in the policy code.** For the same kernel on the
+   same layer, the hybrid builds are about 250-310 cycles per call slower than the single-coupling
+   build. Example: W0 TIGHT_BUF is 165 k alone, 245 k via `HYBRID`, and 229 k via `HYBRID_ST`. `HYBRID_ST` binds the
+   decision once per weight matrix and calls the kernel directly, the way a compiler would emit it. It does
+   **not** remove the gap, so the extra call layer is not the cause. The likely cause is
+   instruction-cache conflicts (4 KiB I$) from the larger hot path. This is **unverified**: the
+   next step is the VexRiscv I$ miss counter, or pinning the kernels into one aligned section. Until then,
+   *a whole-model hybrid on this SoC is only as good as the best single coupling* (CWRU_S: 1.74-1.77 M
+   vs 1.61 M), and that holds even though its per-layer choices are right.
+6. **Not measured here:** the escalation path of the `_bp` model (sample 0 exits after the cheap pass;
+   isolated escalation costs are in Table 4), energy, and SDRAM instead of on-chip RAM (see below).

@@ -1,6 +1,34 @@
-# Timing report (pre-Quartus) - Dec 2026
+# Timing report - Dec 2026
 
-> **Read this first.** Nothing here is a Quartus timing result. Quartus is not
+## 0. MEASURED Quartus results (19 Dec 2026)
+
+**MEASURED with Quartus Prime 24.1 Lite on the student's PC, EP4CE115F29C7, 19 Dec 2026**
+(fitter + Timing Analyzer multicorner; power = **PowerPlay vectorless estimate**, not a board
+measurement). The first compile of the current RTL did **not fit**: `rtl/data_mem.v` (262 kbit)
+and `rtl/npu_local_ram.v` (16 kbit) were not inferred as M9K block RAM, giving 286,003
+flip-flops / 527,079 LEs. Fixed (19 Dec 2026, `docs/RTL_FIXES.md` F6/F7): DMEM as four 8-bit
+RAM lanes under `` `define NEURALRV_QUARTUS_BRAM `` (set in the .qsf), and an unconditional
+synchronous read with an external hold register in `npu_local_ram.v`. The three runs below
+are after the fix (the run-3 NPU v2 is v2.0; v2.1 with `PIPE_RECOMB` has not been compiled
+in Quartus yet).
+
+| Run | Config | Clock | LEs | Regs | M9K | Mem bits | 9-bit mults | Setup slack (slow 85C) | Hold slack | Fmax slow 85C / 0C | PowerPlay total (dyn / static / I/O) |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|
+| 1 | Legacy NPU | 25 MHz | 15,186 (13 %) | 7,563 | 115 (27 %) | 830,464 | 24 | +12.722 ns | +0.302 ns | 52.37 / 56.91 MHz | 253.52 mW (83.61 / 103.27 / 66.64) |
+| 2 | Legacy NPU | 50 MHz | 15,243 (13 %) | 7,526 | 115 | 830,464 | 24 | +1.721 ns | +0.345 ns | 54.71 / 58.97 MHz | 327.58 mW (156.11 / 103.54 / 67.92) |
+| 3 | NPU v2.0 (`NRV_NPU_V2`) | 25 MHz | 20,032 (17 %) | 8,965 | 121 (28 %) | 830,464 | 40 | +11.974 ns | +0.355 ns | 42.64 / 46.67 MHz | 265.61 mW (95.29 / 103.64 / 66.69) |
+
+* Legacy build: 25 MHz has +12.7 ns slack; **50 MHz closes (+1.7 ns) and is now a supported
+  clock** for this build. Fmax 52-55 MHz slow 85C, 57-59 MHz at 0C.
+* NPU v2.0 build: Fmax drops to 42.6 MHz (the W4/W8 recombination and requant paths of
+  `rtl/npu_v2`); it stays at 25 MHz until v2.1 (`PIPE_RECOMB`) is compiled in Quartus.
+* Area cost of the NPU v2.0 slot: +4,846 LEs, +1,402 registers, +6 M9K, +16 9-bit multipliers.
+  Engineer A notes that `nrv_vmm_axil`'s per-channel parameter tables keep a reset and
+  therefore become flip-flops; `MAXOUT = 2N` is recommended for FPGA builds to keep them small.
+* The Yosys logic-depth ranking below predates these numbers and remains useful to find
+  the long paths; the top failing paths should now be taken from the Timing Analyzer.
+
+> **Sections 1-4 are pre-Quartus.** They are not Quartus timing results. Quartus is not
 > available in the audit environment. The numbers below are *logic levels*
 > measured with Yosys 0.33 (`scripts/yosys_report.py depth`) and are only
 > useful to rank modules and to compare before/after versions of the RTL.

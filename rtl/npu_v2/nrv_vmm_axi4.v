@@ -7,6 +7,11 @@
 //                0x8000_3000 - 0x8000_3FFF) or be attached to a new slot.
 //                = nrv_axi4_to_axil bridge + nrv_vmm_axil (default N=4,
 //                1 KB WMEM + 1 KB XMEM -> 4 KB window).
+//                v2.1: the port list is kept identical (drop-in), so the
+//                accelerator's energy_level_in port is tied to 0 here: use the
+//                ENERGY_LEVEL register (CTRL.LVL_SRC = 0). An SoC that wants a
+//                hardware comparator input instantiates nrv_axi4_to_axil +
+//                nrv_vmm_axil directly (as below) and connects energy_level_in.
 // =============================================================================
 `timescale 1ns / 1ps
 `default_nettype none
@@ -15,7 +20,11 @@ module nrv_vmm_axi4 #(
     parameter integer ID_WIDTH   = 4,
     parameter integer N          = 4,
     parameter integer WMEM_BYTES = 1024,
-    parameter integer XMEM_BYTES = 1024
+    parameter integer XMEM_BYTES = 1024,
+    parameter integer MAXOUT     = 16,
+    parameter integer COUNTERS   = 1,
+    parameter integer PIPE_RECOMB = 1,
+    parameter integer DP_RESET   = 0
 ) (
     input  wire                 clk,
     input  wire                 rst_n,
@@ -79,14 +88,15 @@ module nrv_vmm_axi4 #(
         .m_araddr(araddr), .m_arvalid(arvalid), .m_arready(arready),
         .m_rdata(rdata), .m_rresp(rresp), .m_rvalid(rvalid), .m_rready(rready));
 
-    nrv_vmm_axil #(.N(N), .WMEM_BYTES(WMEM_BYTES), .XMEM_BYTES(XMEM_BYTES)) u_vmm (
+    nrv_vmm_axil #(.N(N), .WMEM_BYTES(WMEM_BYTES), .XMEM_BYTES(XMEM_BYTES), .MAXOUT(MAXOUT),
+                   .COUNTERS(COUNTERS), .PIPE_RECOMB(PIPE_RECOMB), .DP_RESET(DP_RESET)) u_vmm (
         .clk(clk), .rst_n(rst_n),
         .s_axil_awaddr(awaddr), .s_axil_awvalid(awvalid), .s_axil_awready(awready),
         .s_axil_wdata(wdata), .s_axil_wstrb(wstrb), .s_axil_wvalid(wvalid), .s_axil_wready(wready),
         .s_axil_bresp(bresp), .s_axil_bvalid(bvalid), .s_axil_bready(bready),
         .s_axil_araddr(araddr), .s_axil_arvalid(arvalid), .s_axil_arready(arready),
         .s_axil_rdata(rdata), .s_axil_rresp(rresp), .s_axil_rvalid(rvalid), .s_axil_rready(rready),
-        .irq(irq));
+        .irq(irq), .energy_level_in(16'd0));
 
     // AXI4 side-band signals not needed by a register/SRAM slave
     /* verilator lint_off UNUSEDSIGNAL */

@@ -12,6 +12,13 @@
  * energy BUDGET >= MIN_LEVEL, re-runs pass B by itself (BUDGET -= ESC_COST).
  * The CPU checks every decision against a C golden model and prints the
  * activity counters (lane-ops issued / gated) used for energy accounting.
+ *
+ * Part 2 (NPU v2.1): a 10-class bit-plane (BP) exit layer, CONTRACTS.md 5.
+ * W8 = 16*hi + lo is stored once (two 4-bit planes); the hardware runs the hi
+ * plane, decides EXIT / ESCALATE / ACCEPT_CHEAP / SKIP from the margin and the
+ * ENERGY_LEVEL / MIN_LEVEL / SKIP_LEVEL registers, and on ESCALATE adds only the
+ * lo plane to the kept partial sums -> exact W8A8 accumulators. Every decision,
+ * top-1 and accumulator is checked against C.
  * Last line: "VMM DEMO PASSED" or "VMM DEMO FAILED".
  */
 #include <stdio.h>
@@ -67,6 +74,7 @@ static void top2(const int32_t *a, uint32_t *idx, uint32_t *margin)
 }
 
 static uint32_t wbuf[C * K / 4];
+static int bp_demo(void);
 static uint32_t xbuf[K / 4];
 
 int main(void)
@@ -175,6 +183,99 @@ int main(void)
            NIN, n_exit, n_esc, (unsigned long)nrv_vmm_budget());
     printf("cycles (CPU view, incl. MMIO): npu job avg %lu, CPU-only W8 GEMV avg %lu\n",
            (unsigned long)(hw_cyc_total / NIN), (unsigned long)(cpu_cyc_total / NIN));
+    errors += bp_demo();
     printf(errors ? "VMM DEMO FAILED (%d mismatches)\n" : "VMM DEMO PASSED\n", errors);
+    return errors;
+}
+
+/* ------------------------------------------------------------------ part 2: BP job */
+#define BC   10           /* classes */
+#define BK   16
+#define BZP  (-5)
+static int8_t BW[BC][BK];
+static uint32_t bp_hi[32], bp_lo[32];
+
+static void top2_n(const int32_t *a, int n, int *idx, uint32_t *margin)
+{
+    int b = 0;
+    for (int c = 1; c < n; c++) if (a[c] > a[b]) b = c;
+    int32_t s2 = INT32_MIN;
+    for (int c = 0; c < n; c++) if (c != b && a[c] > s2) s2 = a[c];
+    *idx = b;
+    *margin = (uint32_t)(a[b] - s2);
+}
+
+static int bp_demo(void)
+{
+    uint32_t pd = 0;
+    if (!nrv_vmm_bp_supported(&pd)) {
+        printf("BP: not supported by this NPU v2 (FEATURES=0x%08lx)\n", (unsigned long)NRV_VMM_REG(NRV_FEATURES));
+        return 1;
+    }
+    printf("BP: FEATURES=0x%08lx PD=%lu\n", (unsigned long)NRV_VMM_REG(NRV_FEATURES), (unsigned long)pd);
+    for (int c = 0; c < BC; c++)
+        for (int k = 0; k < BK; k++)
+            BW[c][k] = (int8_t)rnd(-119, 119);
+    nrv_vmm_pack_bp(bp_hi, bp_lo, &BW[0][0], BC, BK);
+    uint32_t words = nrv_vmm_bp_plane_words(BC, BK);
+    nrv_vmm_write_wmem(128, bp_hi, words);
+    nrv_vmm_write_wmem(128 + words, bp_lo, words);
+    for (uint32_t c = 0; c < pd; c++)
+        nrv_vmm_set_requant((int)c, 0, 1 << 30, -4);
+    nrv_vmm_set_output(0, -128, 127);
+    static const uint32_t level[4] = { 100, 100, 20, 5 };
+    const uint32_t thr = 6000, min_level = 30, skip_level = 10;
+    int errors = 0, cnt[4] = { 0, 0, 0, 0 };
+    for (int i = 0; i < 12; i++) {
+        int8_t x[BK];
+        int a = i % BC;
+        for (int k = 0; k < BK; k++) {
+            int v = (BW[a][k] > 0 ? 50 : -50) * ((i % 2) ? 1 : 0) + rnd(-40, 40);
+            x[k] = (int8_t)(v > 127 ? 127 : v < -128 ? -128 : v);
+        }
+        nrv_vmm_pack_x(xbuf, x, BK);
+        nrv_vmm_write_xmem(0, xbuf, BK / 4);
+        nrv_vmm_bp_job_t job = { .kt = BK / 4, .xbase = 0, .x_zp = BZP, .wbase_hi = 128, .wbase_lo = 128 + words,
+                                 .nout = BC, .poff = 0, .threshold = thr, .min_level = min_level,
+                                 .skip_level = skip_level, .energy_level = level[i % 4], .auto_esc = 1,
+                                 .skip_en = 1, .full = 0, .zskip = 1, .conf_acc32 = 1 };
+        nrv_vmm_bp_result_t r;
+        if (nrv_vmm_bp_run(&job, &r)) { printf("BP timeout\n"); return errors + 1; }
+        /* golden */
+        int32_t ach[BC], afull[BC];
+        for (int c = 0; c < BC; c++) {
+            int32_t h = 0, f = 0;
+            for (int k = 0; k < BK; k++) {
+                int w = BW[c][k], hi = (w + 8) >> 4;
+                h += hi * (x[k] - BZP);
+                f += w * (x[k] - BZP);
+            }
+            ach[c] = 16 * h;
+            afull[c] = f;
+        }
+        int t_c, t_f; uint32_t m_c, m_f;
+        top2_n(ach, BC, &t_c, &m_c);
+        top2_n(afull, BC, &t_f, &m_f);
+        uint32_t lv = level[i % 4], d;
+        if (lv < skip_level) d = NRV_DEC_SKIP;
+        else if (m_c >= thr) d = NRV_DEC_EXIT;
+        else if (lv >= min_level) d = NRV_DEC_ESCALATE;
+        else d = NRV_DEC_ACCEPT;
+        int ok = r.decision == d;
+        if (d != NRV_DEC_SKIP) {
+            const int32_t *ref = d == NRV_DEC_ESCALATE ? afull : ach;
+            ok &= r.top1 == (d == NRV_DEC_ESCALATE ? t_f : t_c);
+            for (int c = 0; c < BC; c++) ok &= nrv_vmm_acc(c) == ref[c];
+        }
+        cnt[d]++;
+        errors += !ok;
+        printf("BP in%d level=%lu cheap margin=%lu -> %s top1=%d (INT8 top1=%d) cyc=%lu %s\n", i, (unsigned long)lv,
+               (unsigned long)m_c, nrv_vmm_decision_name(r.decision), r.top1, t_f, (unsigned long)r.seq_cycles,
+               ok ? "ok" : "MISMATCH");
+    }
+    printf("BP summary: EXIT %d, ESCALATE %d, ACCEPT_CHEAP %d, SKIP %d; counters MACS_HI=%lu MACS_LO=%lu\n",
+           cnt[0], cnt[1], cnt[2], cnt[3], (unsigned long)NRV_VMM_REG(NRV_CNT_MACS_HI),
+           (unsigned long)NRV_VMM_REG(NRV_CNT_MACS_LO));
+    if (!cnt[0] || !cnt[1] || !cnt[2] || !cnt[3]) { printf("BP: not every decision exercised\n"); errors++; }
     return errors;
 }

@@ -1,0 +1,49 @@
+# Gap 4: loose vs tight coupling of the same NPU datapath on the LiteX main platform
+
+**Question.** On a small RISC-V MCU-class SoC, should an INT8 accelerator be attached
+*loosely* (a memory-mapped bus peripheral with local SRAM) or *tightly* (a custom-instruction
+unit inside the CPU pipeline)? And does the answer depend on the layer?
+All the results below use **the same accelerator IP**, the student's `rtl/npu_v2`. It is attached through both
+of its ports at the same time in one SoC, so only the coupling differs. The workloads
+are the matvec shapes that the compiler-generated models actually send through the
+CONTRACTS.md §6 backend hook.
+
+**Platform (`litex/nrv_soc.py`).** LiteX `0795032` + VexRiscv `full+cfu` (RV32IM, 4 KiB I$/D$,
+CfuPlugin), 512 KiB on-chip main RAM, Wishbone 32-bit.
+* **tight:** `nrv_cfu_top.v` / `nrv_vmm_cfu.v` as the CFU. It does 4 INT8 MACs per custom-0 instruction, and
+  has a 1 KB weight buffer (WBUF) and a W4A8 nibble-pair mode.
+* **loose:** `nrv_vmm_axil.v` (N = 4 rows x 4 lanes, 4 KB WMEM, 1 KB XMEM) behind LiteX's
+  Wishbone-to-AXI-Lite bridge at `0x8400_0000`. It also has a LiteX `WishboneDMAReader -> Writer`
+  memory-to-memory DMA.
+* Simulated **cycle-accurately in Verilator** on the real RTL. The RTL is npu_v2 **v2.1** (snapshot of
+  `rtl/npu_v2` taken 19 Dec 2026 23:3x, SHA1s in the run directory). An earlier full run on v2.0 gave the same
+  winners in every row, with per-layer cycle counts within about 5%.
+* Software: riscv64-unknown-elf-gcc 13.2, backends at `-O2`, `mcycle`/`minstret` around a whole
+  layer. Each measurement runs twice with **all weight caches invalidated** before each run (cold
+  weights, warm I$). The second run is reported. **Every result is checked bit-exactly** against the portable C
+  reference: 115/115 PASS. The VMM IRQ (through a LiteX EventManager) and the DMA have self-tests
+  that also PASS.
+
+Reproduce: `cd litex/sim && python3 run_coupling.py && python3 make_coupling_report.py coupling_results.csv`
+(about 25 min);
+whole CWRU models: `python3 run_cwru.py` (about 15 min); then `python3 make_results_v2.py` writes this file. Raw data: [`sim/coupling_results.csv`](sim/coupling_results.csv). Plot: [`coupling_crossover.png`](coupling_crossover.png).
+
+## 1. What is compared (`litex/sw/backend_*.c`, all implement `nrv_backend_matvec_s8/_bp`)
+
+| method | coupling | what the CPU does per call |
+|---|---|---|
+| `SW` | none | plain C loop (= the weak default in `sw/nrv_nn`) |
+| `TIGHT` | CFU, weights streamed from D$ | per 4 MACs: `lw x`, `lw w`, `cfu MAC4` (4x unrolled, loads hoisted) |
+| `TIGHT_BUF` | CFU, weights resident in WBUF (if <= 256 words) | per 4 MACs: `lw x`, `cfu MAC4_BUF`. W is copied into WBUF on the first call with a new W |
+| `LOOSE_PIO` | bus VMM, CPU stores the weights on **every** call | uploads W (tile layout) + x, then 1 start + poll + 4 ACC reads per 4 output rows |
+| `LOOSE_RES` | bus VMM, W **resident** in WMEM across calls (residency table, evict-all) | uploads x, then start/poll/read per 4 rows. W is uploaded by the CPU once |
+| `LOOSE_DMA` | as RES, but the W upload is done by the **LiteX DMA** from a tile-layout copy that the compiler emits offline (`nrv_vmm_prepack`, not timed) | as RES |
+| `HYBRID` | per call: `nrv_hybrid_choose(rows, cols, calls_same_w)` -> TIGHT, TIGHT_BUF or LOOSE_DMA | the policy in `backend_hybrid.c` |
+
+Workloads: synthetic GEMV (16x64, 64x64, 256x256), and **every FC/conv layer of the DHT MLP and
+the vibration 1-D CNN, plus the first conv, one pointwise conv (it stands for all 4) and the FC of the KWS
+DS-CNN**. The real weights come from `models/*/build/*.c` (`sw/coupling_bench/gen_layers.py`). A
+conv layer is one `matvec(rows = out_c, cols = k*in_c)` per output position (im2col). The x vectors are
+random INT8. Depthwise convs are CPU-only in `nrv_nn` and cost the same for every coupling, so they are left out.
+
+## 2. Results

@@ -577,6 +577,220 @@
       ]
     },
     {
+      "name": "PMU",
+      "base": "0x80005000",
+      "size": "0x1000",
+      "rtl": "axi4_pmu_slave.v, nrv_clk_gate.v, cpu_core_pipeline.v (WFI), soc_top_pipeline.v",
+      "description": "Power-management unit (Dec 2026): per-block clock enables (NPU, DMA, SEG7, CPU1 halt), CPU0 sleep/active cycle counters for duty-cycle accounting, firmware-fed ENERGY_LEVEL/POLICY. FPGA build: block gates only affect accounting (CPU1 halt is a real pipeline clock enable); `NRV_ASIC: ICG cells. A bus access to a gated block auto-wakes it for 16 cycles.",
+      "registers": [
+        {
+          "name": "ID",
+          "offset": "0x00",
+          "access": "ro",
+          "reset": "0x504D5531",
+          "description": "Identification 'PMU1'"
+        },
+        {
+          "name": "CLK_EN",
+          "offset": "0x04",
+          "access": "rw",
+          "reset": "0x0000000F",
+          "description": "Clock enables (1 = running)",
+          "fields": [
+            {
+              "name": "NPU",
+              "lsb": 0,
+              "width": 1,
+              "description": "NPU (slot 4) clock"
+            },
+            {
+              "name": "DMA",
+              "lsb": 1,
+              "width": 1,
+              "description": "DMA clock"
+            },
+            {
+              "name": "SEG7",
+              "lsb": 2,
+              "width": 1,
+              "description": "7-segment clock"
+            },
+            {
+              "name": "CPU1",
+              "lsb": 3,
+              "width": 1,
+              "description": "0 = halt hart 1 (pipeline stall + core clock gate)"
+            }
+          ]
+        },
+        {
+          "name": "STATUS",
+          "offset": "0x08",
+          "access": "ro",
+          "reset": "0x00000F00",
+          "description": "Live status",
+          "fields": [
+            {
+              "name": "CPU0_SLEEP",
+              "lsb": 0,
+              "width": 1,
+              "description": "hart 0 in WFI"
+            },
+            {
+              "name": "CPU1_SLEEP",
+              "lsb": 1,
+              "width": 1,
+              "description": "hart 1 in WFI or halted"
+            },
+            {
+              "name": "CPU0_GATED",
+              "lsb": 2,
+              "width": 1,
+              "description": "hart 0 core clock enable low"
+            },
+            {
+              "name": "CPU1_GATED",
+              "lsb": 3,
+              "width": 1,
+              "description": "hart 1 core clock enable low"
+            },
+            {
+              "name": "CLK_ON",
+              "lsb": 8,
+              "width": 4,
+              "description": "effective clock enables NPU/DMA/SEG7/CPU1 (after auto-wake)"
+            }
+          ]
+        },
+        {
+          "name": "CTRL",
+          "offset": "0x0C",
+          "access": "rw",
+          "reset": "0x00000001",
+          "description": "Counter control",
+          "fields": [
+            {
+              "name": "CNT_EN",
+              "lsb": 0,
+              "width": 1,
+              "description": "counters run"
+            },
+            {
+              "name": "CLR",
+              "lsb": 1,
+              "width": 1,
+              "description": "write 1: clear all counters (reads 0)"
+            }
+          ]
+        },
+        {
+          "name": "SLEEP_LO",
+          "offset": "0x10",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "CPU0 cycles in WFI sleep [31:0]; reading it latches SLEEP_HI"
+        },
+        {
+          "name": "SLEEP_HI",
+          "offset": "0x14",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "CPU0 sleep cycles [63:32] (latched)"
+        },
+        {
+          "name": "ACTIVE_LO",
+          "offset": "0x18",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "CPU0 cycles not sleeping [31:0]; reading it latches ACTIVE_HI"
+        },
+        {
+          "name": "ACTIVE_HI",
+          "offset": "0x1C",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "CPU0 active cycles [63:32] (latched)"
+        },
+        {
+          "name": "WAKEUPS",
+          "offset": "0x20",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "CPU0 sleep->run transitions"
+        },
+        {
+          "name": "GATED_CYC",
+          "offset": "0x24",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "CPU0 cycles with its core clock enable low (drained part of the sleep)"
+        },
+        {
+          "name": "ENERGY_LEVEL",
+          "offset": "0x28",
+          "access": "rw",
+          "reset": "0x00000064",
+          "description": "Energy state written by firmware (convention 0..100 %); read by the cascade policy"
+        },
+        {
+          "name": "POLICY",
+          "offset": "0x2C",
+          "access": "rw",
+          "reset": "0x00000A1E",
+          "description": "Cascade thresholds (CONTRACTS.md 5)",
+          "fields": [
+            {
+              "name": "MIN_LEVEL",
+              "lsb": 0,
+              "width": 8,
+              "description": "escalate only if ENERGY_LEVEL >= MIN_LEVEL"
+            },
+            {
+              "name": "SKIP_LEVEL",
+              "lsb": 8,
+              "width": 8,
+              "description": "skip inference if ENERGY_LEVEL < SKIP_LEVEL"
+            }
+          ]
+        },
+        {
+          "name": "NPU_ON_CYC",
+          "offset": "0x30",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "cycles with the NPU clock enabled"
+        },
+        {
+          "name": "DMA_ON_CYC",
+          "offset": "0x34",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "cycles with the DMA clock enabled"
+        },
+        {
+          "name": "SEG7_ON_CYC",
+          "offset": "0x38",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "cycles with the 7-segment clock enabled"
+        },
+        {
+          "name": "CPU1_ON_CYC",
+          "offset": "0x3C",
+          "access": "ro",
+          "reset": "0x00000000",
+          "description": "cycles with CPU1's core clock enabled"
+        },
+        {
+          "name": "MARK",
+          "offset": "0x40",
+          "access": "rw",
+          "reset": "0x00000000",
+          "description": "Firmware phase marker (no hardware effect)"
+        }
+      ]
+    },
+    {
       "name": "DMA",
       "base": "0x80006000",
       "size": "0x1000",
@@ -786,6 +1000,11 @@
       "name": "nrv.swap",
       "encoding": ".insn s 0x0B, 2, x0, 0(x0)",
       "description": "Ping-pong swap pulse (core output npu_swap_pulse; not connected at SoC level)."
+    },
+    {
+      "name": "wfi",
+      "encoding": "0x10500073 (standard)",
+      "description": "Wait for interrupt (Dec 2026): stops fetch and clock-gates the drained core until |(mip & mie) != 0 (also with mstatus.MIE = 0). If the interrupt is taken, mepc = WFI + 4. PMU.SLEEP_* count the sleeping cycles."
     }
   ],
   "csrs": [

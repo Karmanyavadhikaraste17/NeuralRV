@@ -6,7 +6,7 @@ NRV_MODEL  := $(SDK)/../models/vibration/build/vibnet_ee
 EXTRA_SRCS += $(NRV_MODEL)/vibnet_ee.c $(NRV_SW)/nrv_nn/nrv_nn.c
 APP_INCS   += -I$(NRV_SW)/nrv_nn -I$(NRV_MODEL)
 ifeq ($(USE_NPU),1)
-EXTRA_SRCS += $(NRV_SW)/hal/npu.c
+EXTRA_SRCS += $(NRV_SW)/hal/npu.c $(NRV_SW)/nrv_nn/backend_npu_legacy.c
 APP_INCS   += -I$(NRV_SW)/hal
 APP_DEFS   += -DNRV_USE_NPU
 BUILD := $(BUILD)-npu

@@ -1,0 +1,16 @@
+[sim] building Verilator model (first run only, ~1-3 min)...
+[ADXL345] 256 waveform samples from /home/claude/neuralrv/sdk/examples/always_on_vibration/adxl_wave.hex
+[TB] DMEM preloaded from /tmp/claude-0/s/200031737368/scratchpad/D/b/always_on_vibration-vibnet_cwru_s_bp/always_on_vibration.dmem.hex
+[TB] firmware /home/claude/neuralrv/sdk/build/sim/verilator/firmware.hex, max 80000000 cycles
+[UART] always_on_vibration: model vibnet_cwru_s_bp, 1024-sample windows, sample 600 us, gap 0 ms
+[UART] accelerometer ADXL345, INA226 present
+[UART] win 0: class 9 (OR021) ALARM action EXIT margin 69 | inference 5369912 cyc | active 6140575 sleep 289976 (gated 289784) cyc, duty 95.5 % | 3300 mV 46000 uA | label 9, golden 9 match
+[UART] win 1: class 1 (B007) ALARM action ESCALATE margin 0 | inference 10643079 cyc | active 11413742 sleep 289976 (gated 289784) cyc, duty 97.5 % | 3300 mV 46600 uA | label 3, golden 1 match
+[UART] win 2: class 1 (B007) ALARM action ACCEPT_CHEAP margin 1 | inference 5369747 cyc | active 6140421 sleep 289976 (gated 289784) cyc, duty 95.5 % | 3300 mV 46000 uA | label 1, golden 1 match
+[UART] win 3: class -1 (-) ok    action SKIP margin 0 | inference 260 cyc | active 770934 sleep 289976 (gated 289784) cyc, duty 72.7 % | 3300 mV 46000 uA | label 5, golden -1 match
+[UART] summary: 4 windows, avg inference 7127579 cycles, actions EXIT 1 ESCALATE 1 ACCEPT_CHEAP 1 SKIP 1
+[UART] PMU: active 24465672 sleep 1159904 gated 1159136 wakeups 256 npu_on 0 -> duty 95.5 %
+[UART] ENERGY_CSV,windows=4,active=24465672,sleep=1159904,gated=1159136,npu_on=0,inferences=3,inf_cycles=21382738
+[UART] ALWAYS-ON PASSED
+[TB] exit(0) after 28194533 cycles (1127781 us @ 25000000 Hz), instret=15822336
+- /home/claude/neuralrv/sdk/sim/tb_sdk.v:136: Verilog $finish

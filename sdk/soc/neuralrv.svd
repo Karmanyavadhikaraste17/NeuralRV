@@ -506,6 +506,206 @@
       </registers>
     </peripheral>
     <peripheral>
+      <name>PMU</name>
+      <description>Power-management unit (Dec 2026): per-block clock enables (NPU, DMA, SEG7, CPU1 halt), CPU0 sleep/active cycle counters for duty-cycle accounting, firmware-fed ENERGY_LEVEL/POLICY. FPGA build: block gates only affect accounting (CPU1 halt is a real pipeline clock enable); `NRV_ASIC: ICG cells. A bus access to a gated block auto-wakes it for 16 cycles.</description>
+      <baseAddress>0x80005000</baseAddress>
+      <addressBlock><offset>0x0</offset><size>0x1000</size><usage>registers</usage></addressBlock>
+      <registers>
+        <register>
+          <name>ID</name>
+          <description>Identification 'PMU1'</description>
+          <addressOffset>0x0</addressOffset>
+          <access>read-only</access>
+          <resetValue>0x504D5531</resetValue>
+        </register>
+        <register>
+          <name>CLK_EN</name>
+          <description>Clock enables (1 = running)</description>
+          <addressOffset>0x4</addressOffset>
+          <access>read-write</access>
+          <resetValue>0x0000000F</resetValue>
+          <fields>
+            <field>
+              <name>NPU</name>
+              <description>NPU (slot 4) clock</description>
+              <bitOffset>0</bitOffset><bitWidth>1</bitWidth>
+            </field>
+            <field>
+              <name>DMA</name>
+              <description>DMA clock</description>
+              <bitOffset>1</bitOffset><bitWidth>1</bitWidth>
+            </field>
+            <field>
+              <name>SEG7</name>
+              <description>7-segment clock</description>
+              <bitOffset>2</bitOffset><bitWidth>1</bitWidth>
+            </field>
+            <field>
+              <name>CPU1</name>
+              <description>0 = halt hart 1 (pipeline stall + core clock gate)</description>
+              <bitOffset>3</bitOffset><bitWidth>1</bitWidth>
+            </field>
+          </fields>
+        </register>
+        <register>
+          <name>STATUS</name>
+          <description>Live status</description>
+          <addressOffset>0x8</addressOffset>
+          <access>read-only</access>
+          <resetValue>0x00000F00</resetValue>
+          <fields>
+            <field>
+              <name>CPU0_SLEEP</name>
+              <description>hart 0 in WFI</description>
+              <bitOffset>0</bitOffset><bitWidth>1</bitWidth>
+            </field>
+            <field>
+              <name>CPU1_SLEEP</name>
+              <description>hart 1 in WFI or halted</description>
+              <bitOffset>1</bitOffset><bitWidth>1</bitWidth>
+            </field>
+            <field>
+              <name>CPU0_GATED</name>
+              <description>hart 0 core clock enable low</description>
+              <bitOffset>2</bitOffset><bitWidth>1</bitWidth>
+            </field>
+            <field>
+              <name>CPU1_GATED</name>
+              <description>hart 1 core clock enable low</description>
+              <bitOffset>3</bitOffset><bitWidth>1</bitWidth>
+            </field>
+            <field>
+              <name>CLK_ON</name>
+              <description>effective clock enables NPU/DMA/SEG7/CPU1 (after auto-wake)</description>
+              <bitOffset>8</bitOffset><bitWidth>4</bitWidth>
+            </field>
+          </fields>
+        </register>
+        <register>
+          <name>CTRL</name>
+          <description>Counter control</description>
+          <addressOffset>0xC</addressOffset>
+          <access>read-write</access>
+          <resetValue>0x00000001</resetValue>
+          <fields>
+            <field>
+              <name>CNT_EN</name>
+              <description>counters run</description>
+              <bitOffset>0</bitOffset><bitWidth>1</bitWidth>
+            </field>
+            <field>
+              <name>CLR</name>
+              <description>write 1: clear all counters (reads 0)</description>
+              <bitOffset>1</bitOffset><bitWidth>1</bitWidth>
+            </field>
+          </fields>
+        </register>
+        <register>
+          <name>SLEEP_LO</name>
+          <description>CPU0 cycles in WFI sleep [31:0]; reading it latches SLEEP_HI</description>
+          <addressOffset>0x10</addressOffset>
+          <access>read-only</access>
+          <resetValue>0x00000000</resetValue>
+        </register>
+        <register>
+          <name>SLEEP_HI</name>
+          <description>CPU0 sleep cycles [63:32] (latched)</description>
+          <addressOffset>0x14</addressOffset>
+          <access>read-only</access>
+          <resetValue>0x00000000</resetValue>
+        </register>
+        <register>
+          <name>ACTIVE_LO</name>
+          <description>CPU0 cycles not sleeping [31:0]; reading it latches ACTIVE_HI</description>
+          <addressOffset>0x18</addressOffset>
+          <access>read-only</access>
+          <resetValue>0x00000000</resetValue>
+        </register>
+        <register>
+          <name>ACTIVE_HI</name>
+          <description>CPU0 active cycles [63:32] (latched)</description>
+          <addressOffset>0x1C</addressOffset>
+          <access>read-only</access>
+          <resetValue>0x00000000</resetValue>
+        </register>
+        <register>
+          <name>WAKEUPS</name>
+          <description>CPU0 sleep-&gt;run transitions</description>
+          <addressOffset>0x20</addressOffset>
+          <access>read-only</access>
+          <resetValue>0x00000000</resetValue>
+        </register>
+        <register>
+          <name>GATED_CYC</name>
+          <description>CPU0 cycles with its core clock enable low (drained part of the sleep)</description>
+          <addressOffset>0x24</addressOffset>
+          <access>read-only</access>
+          <resetValue>0x00000000</resetValue>
+        </register>
+        <register>
+          <name>ENERGY_LEVEL</name>
+          <description>Energy state written by firmware (convention 0..100 %); read by the cascade policy</description>
+          <addressOffset>0x28</addressOffset>
+          <access>read-write</access>
+          <resetValue>0x00000064</resetValue>
+        </register>
+        <register>
+          <name>POLICY</name>
+          <description>Cascade thresholds (CONTRACTS.md 5)</description>
+          <addressOffset>0x2C</addressOffset>
+          <access>read-write</access>
+          <resetValue>0x00000A1E</resetValue>
+          <fields>
+            <field>
+              <name>MIN_LEVEL</name>
+              <description>escalate only if ENERGY_LEVEL &gt;= MIN_LEVEL</description>
+              <bitOffset>0</bitOffset><bitWidth>8</bitWidth>
+            </field>
+            <field>
+              <name>SKIP_LEVEL</name>
+              <description>skip inference if ENERGY_LEVEL &lt; SKIP_LEVEL</description>
+              <bitOffset>8</bitOffset><bitWidth>8</bitWidth>
+            </field>
+          </fields>
+        </register>
+        <register>
+          <name>NPU_ON_CYC</name>
+          <description>cycles with the NPU clock enabled</description>
+          <addressOffset>0x30</addressOffset>
+          <access>read-only</access>
+          <resetValue>0x00000000</resetValue>
+        </register>
+        <register>
+          <name>DMA_ON_CYC</name>
+          <description>cycles with the DMA clock enabled</description>
+          <addressOffset>0x34</addressOffset>
+          <access>read-only</access>
+          <resetValue>0x00000000</resetValue>
+        </register>
+        <register>
+          <name>SEG7_ON_CYC</name>
+          <description>cycles with the 7-segment clock enabled</description>
+          <addressOffset>0x38</addressOffset>
+          <access>read-only</access>
+          <resetValue>0x00000000</resetValue>
+        </register>
+        <register>
+          <name>CPU1_ON_CYC</name>
+          <description>cycles with CPU1's core clock enabled</description>
+          <addressOffset>0x3C</addressOffset>
+          <access>read-only</access>
+          <resetValue>0x00000000</resetValue>
+        </register>
+        <register>
+          <name>MARK</name>
+          <description>Firmware phase marker (no hardware effect)</description>
+          <addressOffset>0x40</addressOffset>
+          <access>read-write</access>
+          <resetValue>0x00000000</resetValue>
+        </register>
+      </registers>
+    </peripheral>
+    <peripheral>
       <name>DMA</name>
       <description>AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows). Also startable with the custom-0 npu.start instruction. DONE &amp; IRQ_EN drives the cores' npu_irq input (used by npu.wait), not the CSR file.</description>
       <baseAddress>0x80006000</baseAddress>

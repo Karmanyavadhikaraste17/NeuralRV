@@ -24,6 +24,8 @@ TESTS=(
  "uart_echo|-DUSE_RX_IRQ=1|1500000|+uart_in=Hi_NeuralRV\r|you typed 11 chars: HI_NEURALRV"
  "button_led||3500000|+gpio_toggle_mask=100 +gpio_toggle_period=1000000|press #2"
  "hw_selftest||3000000|+uart_in=0123456789ABCDEF|HW SELFTEST PASSED"
+ "pmu_wfi_selftest||3000000|+pmu_report|PMU WFI SELFTEST PASSED"
+ "sensors_selftest||8000000||SENSORS SELFTEST PASSED"
 )
 for t in "${TESTS[@]}"; do
   IFS='|' read -r label cflags cycles args pat <<< "$t"
@@ -37,6 +39,48 @@ for t in "${TESTS[@]}"; do
   if grep -q -- "$pat" "$LOG/$lname.log"; then echo "PASS  $label"; else echo "FAIL  $label (see $LOG/$lname.log)"; fail=$((fail+1)); fi
   grep -h "cycles/inference" "$LOG/$lname.log" 2>/dev/null | sed 's/^\[UART\] /      /' 
 done
+
+# ---- low power: same WFI/PMU test on the NRV_ASIC build (ICG cells in the core and PMU)
+name=pmu_wfi_selftest
+if NRV_ASIC=1 bash "$HERE/run_example.sh" "$B/$name/$name.imem.hex" 3000000 +pmu_report > "$LOG/$name-asic.log" 2>&1 && \
+   grep -q "PMU WFI SELFTEST PASSED" "$LOG/$name-asic.log" && grep -q "ICG suppressed" "$LOG/$name-asic.log"; then
+  echo "PASS  $name (NRV_ASIC build, $(grep -o 'ICG suppressed [0-9]* clock edges' "$LOG/$name-asic.log"))"
+else echo "FAIL  $name NRV_ASIC (see $LOG/$name-asic.log)"; fail=$((fail+1)); fi
+
+# ---- energy kit: power_monitor (INA226 model) -> tools/energy/ina226_logger.py
+name=power_monitor
+if make -s -C "$SDK" APP="examples/$name" APP_CFLAGS="-DIDLE_MS=4 -DWORK_CYCLES=100000 -DNEVENTS=4" BUILD_ROOT="$B" > "$LOG/$name.build" 2>&1 && \
+   bash "$HERE/run_example.sh" "$B/$name/$name.imem.hex" 8000000 > "$LOG/$name.log" 2>&1 && grep -q "END,.*,4," "$LOG/$name.log" && \
+   "$PY" "$SDK/../tools/energy/ina226_logger.py" --file "$LOG/$name.log" --json "$LOG/$name.json" > "$LOG/$name.energy" 2>&1 && \
+   "$PY" -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r['events_used']==4 and r['p_active_mw']>r['p_idle_mw'] else 1)" "$LOG/$name.json"; then
+  echo "PASS  $name + ina226_logger ($(grep 'active - idle' "$LOG/$name.energy" | sed 's/  */ /g'))"
+else echo "FAIL  $name (see $LOG/$name.log, $LOG/$name.energy)"; fail=$((fail+1)); fi
+
+# ---- always-on vibration (CWRU model, shortened windows: last 64 samples of each window via I2C)
+AO="$SDK/examples/always_on_vibration"
+AOF="-DSIM_TEST -DSHORT=1 -DFRONTEND=0 -DGAP_MS=0 -DSAMPLE_US=600"
+ao_run() {  # label makevars sim-env
+  local label="$1" mv="$2" envv="$3" dir
+  # shellcheck disable=SC2086
+  make -s -C "$SDK" APP=examples/always_on_vibration $mv APP_CFLAGS="$AOF" BUILD_ROOT="$B" > "$LOG/$label.build" 2>&1 \
+    || { echo "FAIL  $label (build, see $LOG/$label.build)"; fail=$((fail+1)); return; }
+  case "$mv" in *VMM=1*) dir="$B/always_on_vibration-vibnet_cwru_s_bp-vmm";; *CASCADE=1*) dir="$B/always_on_vibration-vibnet_cwru_s_bp";; *) dir="$B/always_on_vibration-vibnet_cwru_s_w4";; esac
+  # shellcheck disable=SC2086
+  env $envv bash "$HERE/run_example.sh" "$dir/always_on_vibration.imem.hex" 80000000 +dmem="$dir/always_on_vibration.dmem.hex" \
+      +adxl_wave="$AO/adxl_wave.hex" +pmu_report > "$LOG/$label.log" 2>&1
+  if grep -q "ALWAYS-ON PASSED" "$LOG/$label.log"; then echo "PASS  $label"; else echo "FAIL  $label (see $LOG/$label.log)"; fail=$((fail+1)); fi
+  grep -h "summary:\|PMU:\|NPU v2.1 backend" "$LOG/$label.log" | sed 's/^\[UART\] /      /'
+}
+ao_run always_on_vibration "" ""
+ao_run always_on_vibration-cascade "CASCADE=1" ""
+if [ "${SKIP_NPU_V2:-0}" != 1 ]; then ao_run always_on_vibration-cascade-vmm "CASCADE=1 VMM=1" "NRV_NPU_V2=1"; fi
+"$PY" "$SDK/../tools/energy/estimate.py" --power "$SDK/../tools/energy/power_fpga_de2115.yaml" \
+      --from-log "$LOG/always_on_vibration-cascade.log" > "$LOG/energy_estimate.txt" 2>&1 \
+  && echo "PASS  tools/energy/estimate.py ($(grep 'per inference' "$LOG/energy_estimate.txt" | cut -c1-90))" \
+  || { echo "FAIL  tools/energy/estimate.py (see $LOG/energy_estimate.txt)"; fail=$((fail+1)); }
+"$PY" "$SDK/../tools/energy/ina226_logger.py" --selftest > "$LOG/ina226_logger_selftest.txt" 2>&1 \
+  && echo "PASS  tools/energy/ina226_logger.py --selftest" \
+  || { echo "FAIL  ina226_logger selftest"; fail=$((fail+1)); }
 
 # NPU v2 (adaptive VMM) SoC build: same RTL with `define NRV_NPU_V2
 if [ "${SKIP_NPU_V2:-0}" != 1 ]; then

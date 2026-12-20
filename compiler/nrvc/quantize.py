@@ -21,6 +21,7 @@ class QGraph:
         self.input = None
         self.outputs = []
         self.exit = None    # dict(tensor, threshold, after_op_index) or None
+        self.cascade = None  # bit-plane cascade: dict(layers, first, threshold, min_level, skip_level)
         self.name = "model"
         self.notes = []
         self.onnx_input_shape = None
@@ -93,11 +94,20 @@ def _act_range(qp, lo, hi):
     return amin, amax
 
 
+def _match(n, y, names):
+    return n.name in names or y in names
+
+
 def quantize_model(onnx_path, calib, name="model", int4_layers=(), early_exit=None,
-                   input_qparams=None, out_qparams=None):
+                   input_qparams=None, out_qparams=None, bitplane=None, cascade=None):
+    """bitplane: iterable of fc/conv node or output names, or "all" -> weights in [-119,119] stored
+    as two 4-bit planes (CONTRACTS.md 5).  cascade: dict(threshold, min_level, skip_level)."""
     """calib: float array (N, *onnx_input_shape[1:]).  Returns (QGraph, float IR graph, onnx model)."""
     G, model = load_onnx(onnx_path)
     int4_layers = set(int4_layers or ())
+    bp_set = set() if bitplane in (None, "all") else set(bitplane)
+    if bitplane is not None and early_exit:
+        raise ValueError("--bitplane cascade and --early-exit cannot be combined")
     exit_tensor = early_exit[0] if early_exit else None
     order, exit_info = _schedule(G, exit_tensor)
 
@@ -129,15 +139,17 @@ def quantize_model(onnx_path, calib, name="model", int4_layers=(), early_exit=No
             s_in, zp_in = qp[x]
             s_out, zp_out = out_qparams.get(y) or qmath.choose_qparams(*ranges[y])
             set_t(y, s_out, zp_out)
-            bits = 4 if (n.name in int4_layers or y in int4_layers) else 8
+            bits = 4 if _match(n, y, int4_layers) else 8
+            is_bp = n.op in ("fc", "conv") and bits == 8 and bitplane is not None and \
+                (bitplane == "all" or _match(n, y, bp_set))
             Wf = n.attrs["W"]
-            Wq, sw = qmath.quantize_weights_per_channel(Wf, bits)
+            Wq, sw = qmath.quantize_weights_per_channel(Wf, bits, qmax=qmath.BP_QMAX if is_bp else None)
             bias = np.clip(np.round(n.attrs["b"] / (s_in * sw)), -(2 ** 31), 2 ** 31 - 1).astype(np.int64)
             M0, sh = qmath.quantize_multiplier_arr(s_in * sw / s_out)
             amin, amax = _act_range((s_out, zp_out), *n.clamp)
             op = dict(op=n.op, name=n.name, inputs=[x], output=y, W=Wq, wbits=bits, bias=bias,
                       M0=M0, shift=sh, in_zp=zp_in, out_zp=zp_out, act_min=amin, act_max=amax,
-                      w_scale=sw)
+                      w_scale=sw, bitplane=bool(is_bp))
             if n.op != "fc":
                 for k in ("kh", "kw", "sh", "sw", "dh", "dw", "pad", "is1d"):
                     op[k] = n.attrs[k]
@@ -179,6 +191,19 @@ def quantize_model(onnx_path, calib, name="model", int4_layers=(), early_exit=No
             raise NotImplementedError(n.op)
 
     Q.outputs = list(G.outputs)
+    Q.cascade = None
+    if bitplane is not None:
+        bp_idx = [i for i, op in enumerate(Q.ops) if op.get("bitplane")]
+        if not bp_idx:
+            raise ValueError(f"--bitplane {bitplane}: no matching fc/conv layer")
+        if bitplane != "all":
+            found = {Q.ops[i]["name"] for i in bp_idx} | {Q.ops[i]["output"] for i in bp_idx}
+            missing = bp_set - found
+            if missing:
+                raise ValueError(f"--bitplane: layers not found or not fc/conv int8: {sorted(missing)}")
+        cc = dict(threshold=8, min_level=1, skip_level=0)
+        cc.update(cascade or {})
+        Q.cascade = dict(layers=bp_idx, first=bp_idx[0], **cc)
     if exit_info is not None:
         et, idx = exit_info
         thr = int(early_exit[1])

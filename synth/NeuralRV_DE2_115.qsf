@@ -13,6 +13,9 @@ set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
 # ---- design parameters --------------------------------------------------------
 # Use the Cyclone IV ALTPLL for clk_sys (see rtl/fpga_top_pipeline.v)
 set_global_assignment -name VERILOG_MACRO "NEURALRV_USE_ALTPLL=1"
+# Dec 2026 (first real compile): DMEM as four 8-bit block-RAM lanes. Without it Quartus 24.1
+# did not infer M9K for rtl/data_mem.v (286,003 FFs / 527,079 LEs, no fit). DMEM init files:
+# <FIRMWARE_HEX>.lane0..3 (sdk/tools/flash_jtag.py and scripts/elf2hex.py --lanes write them).
 set_global_assignment -name VERILOG_MACRO "NEURALRV_QUARTUS_BRAM=1"
 # System clock in Hz. Start at 25 MHz; try 50000000 only after STA passes.
 set_parameter -name CLK_HZ 25000000
@@ -65,6 +68,8 @@ set_global_assignment -name VERILOG_FILE ../rtl/sd_mmc_controller.v
 set_global_assignment -name VERILOG_FILE ../rtl/eth_mac_controller.v
 set_global_assignment -name VERILOG_FILE ../rtl/spi_qspi_controller.v
 set_global_assignment -name VERILOG_FILE ../rtl/mipi_csi2_rx.v
+set_global_assignment -name VERILOG_FILE ../rtl/axi4_pmu_slave.v
+set_global_assignment -name VERILOG_FILE ../rtl/nrv_clk_gate.v
 # ---- NPU v2 (adaptive VMM, rtl/npu_v2) - optional, Dec 2026 ----------------
 # The files below are always listed (unused unless the macro is set). To build
 # the SoC with the NPU v2 in slot 4 instead of the legacy 4x4 NPU, uncomment:
@@ -157,3 +162,14 @@ set_global_assignment -name PARTITION_NETLIST_TYPE SOURCE -section_id Top
 set_global_assignment -name PARTITION_FITTER_PRESERVATION_LEVEL PLACEMENT_AND_ROUTING -section_id Top
 set_global_assignment -name PARTITION_COLOR 16764057 -section_id Top
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
+
+# ---------------------------------------------------------------------------------------------
+# Optional sensor / power-monitor I2C bus (sdk/examples/always_on_vibration, power_monitor):
+# uncomment the macro and the two pin lines. GPIO header JP5 pins GPIO[0] / GPIO[1].
+# VERIFY the pin names against the DE2-115 User Manual (GPIO expansion header table) before
+# compiling; 3.3 V I/O, external 2.2-4.7 kOhm pull-ups (on most ADXL345/INA226 breakouts).
+# set_global_assignment -name VERILOG_MACRO "NRV_BOARD_I2C=1"
+# set_location_assignment PIN_AB22 -to i2c_scl
+# set_location_assignment PIN_AC15 -to i2c_sda
+# set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i2c_scl
+# set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i2c_sda

@@ -16,6 +16,13 @@
 //                - External Interrupts (ext_irq, tmr_irq, npu_irq)
 //                - Custom Coprocessor / NPU Trigger Interface
 //                - 64-bit Hardware Performance Counters (cycle_count, instr_count)
+// Low power:     WFI (0x10500073) parks the hart: fetch stops, bubbles are
+//                inserted, and once the pipeline has drained the whole core
+//                is clock-gated (FPGA: clock enable = stall, no gated clock;
+//                `NRV_ASIC: latch-based ICG on the core clock). The hart
+//                wakes when |(mip & mie) != 0 (even with mstatus.MIE = 0);
+//                the interrupt, if taken, has mepc = WFI + 4 (precise).
+//                halt_req (PMU) parks the hart the same way.
 // Parameters:    - ID_WIDTH: AXI transaction ID bus width (default 4)
 //                - ENABLE_BRANCH_PREDICTOR: Enables dynamic BTB/BHT prediction (default 0)
 //                - CACHE_SETS: Number of sets in L1 I/D caches (default 16)
@@ -109,7 +116,14 @@ module cpu_core_pipeline #(
     // Hardware Performance Counters
     // =========================================================================
     output wire [63:0]         cycle_count,     // Total active elapsed clock cycles
-    output wire [63:0]         instr_count      // Total committed/retired instructions
+    output wire [63:0]         instr_count,     // Total committed/retired instructions
+
+    // =========================================================================
+    // Low-power interface (Dec 2026, see "Low power: WFI" below)
+    // =========================================================================
+    input  wire                halt_req,        // 1 = park the hart like WFI (PMU clock-enable off)
+    output wire                sleeping,        // hart is in WFI sleep or halted (front end stopped)
+    output wire                clk_gated        // core clock enable is low this cycle (pipeline quiescent)
 );
 
     // =========================================================================
@@ -136,10 +150,15 @@ module cpu_core_pipeline #(
     reg  [31:0] idex_pc;
 
     wire npu_wait_stall;      // Pipeline barrier stall awaiting NPU coprocessor completion
+    wire sleep_stall;         // WFI / PMU halt: hold IF/ID, inject bubbles into EX (Dec 2026)
     // Full pipeline stall freezes IF/ID and ID/EX stage advancements
-    wire pipeline_stall   = load_use_hazard | npu_wait_stall | mem_busy | stall_for_mul_div;
+    wire pipeline_stall   = load_use_hazard | npu_wait_stall | mem_busy | stall_for_mul_div | sleep_stall;
     wire stall_idex_exmem = mem_busy | stall_for_mul_div;
     
+    // Core clock. Everything below runs on gclk except the WFI/halt controller
+    // and the mcycle/minstret counters, which stay on the free-running clk.
+    wire gclk;
+
     // =========================================================================
     // Stage 1: Instruction Fetch (IF Stage)
     // =========================================================================
@@ -150,6 +169,7 @@ module cpu_core_pipeline #(
     wire [31:0] icache_rdata;
     wire        icache_hit;
     wire        icache_miss;
+    wire        icache_idle;
     
     // Instantiate L1 Instruction Cache
     l1_icache #(
@@ -157,7 +177,7 @@ module cpu_core_pipeline #(
         .NUM_WAYS(CACHE_WAYS),
         .ID_WIDTH(ID_WIDTH)
     ) u_icache (
-        .clk(clk),
+        .clk(gclk),
         .rst_n(rst_n),
         .flush(1'b0),
         .cpu_addr(pc),
@@ -166,6 +186,7 @@ module cpu_core_pipeline #(
         .cpu_rdata(icache_rdata),
         .cpu_hit(icache_hit),
         .cpu_miss(icache_miss),
+        .idle(icache_idle),
         .M_ARID(M_I_ARID),
         .M_ARADDR(M_I_ARADDR),
         .M_ARLEN(M_I_ARLEN),
@@ -208,7 +229,7 @@ module cpu_core_pipeline #(
 
     // Instantiate Hybrid Branch Predictor
     branch_predictor u_bp (
-        .clk(clk),
+        .clk(gclk),
         .rst_n(rst_n),
         .pc(pc),
         .pred_taken(if_pred_taken),
@@ -240,7 +261,7 @@ module cpu_core_pipeline #(
     reg [31:0] ifid_pred_target;
     reg        ifid_pred_valid;
 
-    always @(posedge clk or negedge rst_n) begin
+    always @(posedge gclk or negedge rst_n) begin
         if (!rst_n) begin
             pc               <= 32'd0;
             ifid_valid       <= 1'b0;
@@ -328,7 +349,7 @@ module cpu_core_pipeline #(
 
     // Instantiate 32x32-bit General Purpose Register File
     reg_file u_regs (
-        .clk(clk),
+        .clk(gclk),
         .we(memwb_reg_write & memwb_valid),
         .ra1(id_rs1_a),
         .ra2(id_rs2_a),
@@ -356,6 +377,9 @@ module cpu_core_pipeline #(
     reg        idex_pred_taken, idex_pred_valid;
     reg [31:0] idex_pred_target;
     reg        idex_csr_we, idex_is_mret, idex_is_ecall, idex_illegal;
+    reg        idex_is_wfi;
+    // WFI = SYSTEM, funct12 0x105, rs1 = rd = 0 (decoded here; control_unit treats it as a NOP)
+    wire       id_is_wfi = (id_instr == 32'h1050_0073);
 
     // Load-Use Hazard Detection:
     // If the instruction currently in EX stage is a load and its destination register matches
@@ -368,7 +392,7 @@ module cpu_core_pipeline #(
     // Detect if WB stage is committing to a register currently held in ID/EX stage
     wire wb_writing = memwb_valid && memwb_reg_write && (memwb_rd_a != 5'd0);
 
-    always @(posedge clk or negedge rst_n) begin
+    always @(posedge gclk or negedge rst_n) begin
         if (!rst_n) begin
             idex_valid             <= 1'b0;
             idex_reg_write         <= 1'b0;
@@ -399,8 +423,9 @@ module cpu_core_pipeline #(
             idex_illegal           <= 1'b0;
             idex_npu_start_trigger <= 1'b0;
             idex_npu_swap_trigger  <= 1'b0;
+            idex_is_wfi            <= 1'b0;
         end else if (!stall_idex_exmem) begin
-            if (ex_flush | load_use_hazard | npu_wait_stall | trap_take) begin
+            if (ex_flush | load_use_hazard | npu_wait_stall | trap_take | sleep_stall) begin
                 // Synchronous Bubble Insertion: clear active flags to create a NOP in EX
                 idex_valid             <= 1'b0;
                 idex_reg_write         <= 1'b0;
@@ -414,6 +439,7 @@ module cpu_core_pipeline #(
                 idex_illegal           <= 1'b0;
                 idex_npu_start_trigger <= 1'b0;
                 idex_npu_swap_trigger  <= 1'b0;
+                idex_is_wfi            <= 1'b0;
             end else begin
                 // Normal Pipeline Progression: latch decoded fields from ID stage
                 idex_valid             <= id_valid;
@@ -445,6 +471,7 @@ module cpu_core_pipeline #(
                 idex_illegal           <= (id_illegal | (id_instr[1:0] != 2'b11)) & id_valid;
                 idex_npu_start_trigger <= id_npu_start_trigger & id_valid;
                 idex_npu_swap_trigger  <= id_npu_swap_trigger & id_valid;
+                idex_is_wfi            <= id_is_wfi & id_valid;
             end
         end else begin
             // Pipeline Stalled: If WB stage is writing to a register needed in ID/EX,
@@ -541,7 +568,7 @@ module cpu_core_pipeline #(
     wire [31:0] mul_div_result;
 
     reg mul_div_done_latched;
-    always @(posedge clk or negedge rst_n) begin
+    always @(posedge gclk or negedge rst_n) begin
         if (!rst_n)
             mul_div_done_latched <= 1'b0;
         else if (!stall_idex_exmem)
@@ -555,7 +582,7 @@ module cpu_core_pipeline #(
     assign stall_for_mul_div = idex_valid && idex_mul_div && !mul_div_ready;
 
     mul_div_unit u_muldiv (
-        .clk(clk),
+        .clk(gclk),
         .rst_n(rst_n),
         .start(mul_div_start),
         .op(idex_funct3),
@@ -570,12 +597,13 @@ module cpu_core_pipeline #(
     // Machine Mode CSR Subsystem Integration
     // -------------------------------------------------------------------------
     wire [31:0] csr_rdata;
+    wire        wake_pending;     // |(mip & mie) from the CSR unit (WFI wake-up)
     wire [31:0] csr_wdata_in = idex_funct3[2] ? {27'd0, idex_rs1_a} : fwd_rs1;
     // Synchronous exceptions: ECALL from M-mode = 11, illegal instruction = 2 (added Dec 2026)
     wire [3:0]  ex_cause     = idex_illegal ? 4'd2 : idex_is_ecall ? 4'd11 : 4'd0;
 
     csr #(.HART_ID(HART_ID)) u_csr (
-        .clk(clk),
+        .clk(gclk),
         .rst_n(rst_n),
         .csr_addr(idex_imm[11:0]),
         .csr_we(idex_csr_we && !stall_idex_exmem),
@@ -593,13 +621,14 @@ module cpu_core_pipeline #(
         .instr_count(perf_instr),
         .trap_take(trap_take),
         .mret_take(mret_take),
-        .trap_target(trap_target)
+        .trap_target(trap_target),
+        .wake_pending(wake_pending)
     );
 
     // -------------------------------------------------------------------------
     // EX/MEM Pipeline Register Storage
     // -------------------------------------------------------------------------
-    always @(posedge clk or negedge rst_n) begin
+    always @(posedge gclk or negedge rst_n) begin
         if (!rst_n) begin
             exmem_valid             <= 1'b0;
             exmem_reg_write         <= 1'b0;
@@ -646,7 +675,7 @@ module cpu_core_pipeline #(
     wire [31:0] mem_rdata_w;
     wire mem_done_w;
 
-    always @(posedge clk or negedge rst_n) begin
+    always @(posedge gclk or negedge rst_n) begin
         if (!rst_n)
             mem_txn_started <= 1'b0;
         else if (mem_done_w)
@@ -672,6 +701,7 @@ module cpu_core_pipeline #(
                                        4'b1111;
 
     wire cache_hit, cache_miss;
+    wire dcache_idle;
     // Instantiate L1 Data Cache with MMIO Bypass
     l1_dcache #(
         .NUM_SETS(CACHE_SETS),   // FIX (Dec 2026): was hard-coded 16, CACHE_SETS only sized the I-cache
@@ -679,7 +709,7 @@ module cpu_core_pipeline #(
         .NUM_WAYS(2),
         .ID_WIDTH(ID_WIDTH)
     ) u_dcache (
-        .clk(clk),
+        .clk(gclk),
         .rst_n(rst_n),
         .flush(1'b0),
         .cpu_addr(exmem_alu_result_addr),
@@ -694,6 +724,7 @@ module cpu_core_pipeline #(
         .cpu_done(mem_done_w),
         .cpu_hit(cache_hit),
         .cpu_miss(cache_miss),
+        .idle(dcache_idle),
         
         // AXI4 Write Channels
         .M_AWID(),
@@ -756,7 +787,7 @@ module cpu_core_pipeline #(
     // =========================================================================
     // Stage 5: Write-Back & Performance Profiling (WB Stage)
     // =========================================================================
-    always @(posedge clk or negedge rst_n) begin
+    always @(posedge gclk or negedge rst_n) begin
         if (!rst_n) begin
             memwb_valid     <= 1'b0;
             memwb_result    <= 32'd0;
@@ -777,7 +808,7 @@ module cpu_core_pipeline #(
     // -------------------------------------------------------------------------
     // (perf_cycle / perf_instr are declared near the top of the module because
     //  the CSR unit reads them as mcycle / minstret.)
-    always @(posedge clk or negedge rst_n) begin
+    always @(posedge clk or negedge rst_n) begin   // free-running: mcycle counts sleep too
         if (!rst_n) begin
             perf_cycle <= 64'd0;
             perf_instr <= 64'd0;
@@ -791,6 +822,56 @@ module cpu_core_pipeline #(
     
     assign cycle_count = perf_cycle;
     assign instr_count = perf_instr;
+
+
+    // =========================================================================
+    // Low power: WFI sleep, PMU halt and core clock gating (Dec 2026)
+    // =========================================================================
+    // * WFI in EX (valid, not trapped, no enabled interrupt pending) holds the
+    //   next instruction in IF/ID and injects bubbles (sleep_stall); the
+    //   instruction retires as a NOP. If an enabled interrupt is already
+    //   pending (|(mip & mie)) WFI is a plain NOP; if it is pending AND
+    //   mstatus.MIE = 1 the interrupt is taken on WFI itself (mepc = WFI,
+    //   WFI re-executes after mret: the usual "interrupt before WFI" case).
+    // * sleep_q (free clock) is set when WFI leaves EX and cleared by
+    //   wake_pending. On wake the held instruction (WFI + 4) enters EX, where
+    //   the interrupt is taken precisely (mepc = WFI + 4) when MIE = 1, or it
+    //   simply continues when MIE = 0.
+    // * halt_req (PMU CLK_EN bit for this core) parks the hart the same way.
+    // * Once parked AND drained (no MEM/WB instruction, caches idle, no mul/div)
+    //   the core clock enable drops: `NRV_ASIC -> ICG cell on gclk;
+    //   FPGA -> gclk = clk and the stall itself is the clock enable (no gated
+    //   clock in the FPGA fabric). clk_gated reports the enable for the PMU.
+    reg  sleep_q;
+    wire wfi_in_ex   = idex_valid & idex_is_wfi;
+    assign sleep_stall = sleep_q | halt_req | (wfi_in_ex & ~wake_pending);
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n)
+            sleep_q <= 1'b0;
+        else if (wake_pending)
+            sleep_q <= 1'b0;
+        else if (wfi_in_ex & ~stall_idex_exmem & ~trap_take)
+            sleep_q <= 1'b1;
+    end
+
+    wire core_quiet  = ~exmem_valid & ~memwb_valid & ~mem_txn_started & ~mul_div_busy &
+                       icache_idle & dcache_idle & ~idex_valid;
+    wire core_clk_en = ~(((sleep_q & ~wake_pending) | halt_req) & core_quiet);
+    assign sleeping  = sleep_q | halt_req;
+    assign clk_gated = ~core_clk_en;
+
+`ifdef NRV_ASIC
+    // Glitch-free latch + AND clock gate (replace by the library ICG cell)
+    reg core_clk_en_l;
+    /* verilator lint_off LATCH */
+    /* verilator lint_off COMBDLY */
+    always @(clk or core_clk_en) if (!clk) core_clk_en_l <= core_clk_en;
+    /* verilator lint_on COMBDLY */
+    /* verilator lint_on LATCH */
+    assign gclk = clk & core_clk_en_l;
+`else
+    assign gclk = clk;
+`endif
 
     // =========================================================================
     // Custom Coprocessor Trigger Signals (NPU Hardware Acceleration)

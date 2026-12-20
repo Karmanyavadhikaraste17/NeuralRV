@@ -1,0 +1,20 @@
+# Per-component power for tools/energy/estimate.py - DE2-115 FPGA (level 1: tool estimate).
+#
+# Source of the numbers: Quartus Prime 24.1 PowerPlay Power Analyzer, VECTORLESS estimate,
+# EP4CE115F29C7, measured on the student's PC on 19 Dec 2026 (docs/TIMING_REPORT.md):
+#   run 1 legacy NPU @25 MHz: total 253.52 mW = dynamic 83.61 + static 103.27 + I/O 66.64
+#   run 3 NPU v2.0 @25 MHz:   total 265.61 mW = dynamic 95.29 + static 103.64 + I/O 66.69
+# Vectorless = default toggle rates, not the real activity: refine with a VCD/SAF from
+# simulation (level 1b) and replace by INA226 board measurements (level 2,
+# tools/energy/ina226_logger.py). Every value marked ASSUMPTION is a placeholder.
+platform: "DE2-115 / Cyclone IV E EP4CE115F29C7, legacy NPU build, 25 MHz"
+source: "Quartus PowerPlay vectorless, 19 Dec 2026 (run 1); ASSUMPTION where noted"
+clk_hz: 25000000
+static_mw: 103.27            # device static power, always on
+io_mw: 66.64                 # I/O power (PowerPlay, default I/O toggle + termination), always on
+core_active_mw: 83.61        # core dynamic power, CPU running (vectorless = whole design toggling)
+core_sleep_mw: 33.4          # ASSUMPTION: WFI-gated hart on FPGA. The clock tree keeps running (no gated
+                             # clocks in the fabric), only data toggling stops: taken as 40 % of dynamic.
+npu_on_mw: 11.68             # NPU v2 increment (run 3 dyn - run 1 dyn), charged per NPU-clock-on cycle
+sensors_mw: 1.56             # ASSUMPTION (datasheet typ.): ADXL345 0.46 mW (140 uA @3.3 V, ODR>=100 Hz)
+                             # + INA226 1.1 mW (330 uA @3.3 V)

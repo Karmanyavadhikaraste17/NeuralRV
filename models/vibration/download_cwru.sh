@@ -1,10 +1,26 @@
 #!/bin/sh
-# Download the 16 CWRU .mat files used by vibration_data.load_cwru() (12k drive end,
-# 0.007" faults + normal baseline). ~3-5 MB each. Run on a machine with internet.
+# Fetch the REAL Case Western Reserve University bearing data used by cwru.py.
+#
+# The official site (engineering.case.edu/bearingdatacenter) is the primary source but was
+# blocked (HTTP 403) from the build machine, so the data actually used for the reported numbers
+# came from the GitHub mirror below (pinned commit), whose files carry the original CWRU
+# variable names (X097_DE_time, X105_DE_time, ...).  All 40 files are verified against
+# cwru_meta/SHA256SUMS.  ~120-240 k samples per file, 12 kHz drive-end accelerometer.
+#
+#   sh models/vibration/download_cwru.sh [DEST]      (default: $CWRU_DIR or ./cwru_data)
+#   then: export CWRU_DIR=DEST/CWRU-1/Data
 set -e
-cd "$(dirname "$0")"
-mkdir -p cwru
-for i in 97 98 99 100 105 106 107 108 118 119 120 121 130 131 132 133; do
-  [ -f cwru/$i.mat ] || curl -fL -o cwru/$i.mat "https://engineering.case.edu/sites/default/files/$i.mat"
-done
-echo "done: $(ls cwru | wc -l) files"
+HERE=$(cd "$(dirname "$0")" && pwd)
+DEST=${1:-${CWRU_DIR_ROOT:-$HERE/cwru_data}}
+MIRROR=https://github.com/XiongMeijing/CWRU-1
+COMMIT=06ee2dbb5a323ace727a1d6ba97421869c8540b5
+mkdir -p "$DEST"
+cd "$DEST"
+if [ ! -d CWRU-1 ]; then
+  git clone --depth 1 "$MIRROR" CWRU-1          # ~650 MB working tree
+fi
+cd CWRU-1
+[ "$(git rev-parse HEAD)" = "$COMMIT" ] || echo "WARNING: mirror HEAD differs from pinned $COMMIT (checksums still verified)"
+cd Data
+sha256sum -c "$HERE/cwru_meta/SHA256SUMS"
+echo "OK. export CWRU_DIR=$DEST/CWRU-1/Data"

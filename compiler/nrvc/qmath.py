@@ -110,12 +110,14 @@ def dequantize(q, scale, zp):
     return (np.asarray(q, dtype=np.float64) - zp) * scale
 
 
-def quantize_weights_per_channel(W, bits=8):
-    """W: [O, ...] float. Symmetric per output channel. Returns (Wq int64, scales[O])."""
+def quantize_weights_per_channel(W, bits=8, qmax=None):
+    """W: [O, ...] float. Symmetric per output channel. Returns (Wq int64, scales[O]).
+    qmax defaults to 127 (8 bit) / 7 (4 bit); bit-plane layers use 119 (CONTRACTS.md 5)."""
     W = np.asarray(W, dtype=np.float64)
     O = W.shape[0]
     flat = W.reshape(O, -1)
-    qmax = 127 if bits == 8 else 7
+    if qmax is None:
+        qmax = 127 if bits == 8 else 7
     amax = np.abs(flat).max(axis=1)
     scales = np.where(amax > 0, amax / qmax, 1.0 / qmax)
     q = np.clip(np.round(flat / scales[:, None]), -qmax, qmax).astype(np.int64)
@@ -154,3 +156,16 @@ def round_div_away(num, den):
     half = den // 2
     adj = np.where(num >= 0, num + half, num - half)
     return np.where(adj >= 0, adj // den, -((-adj) // den))
+
+
+BP_QMAX = 119
+
+
+def bitplane_split(Wq):
+    """CONTRACTS.md 5: hi = (w + 8) >> 4 (arithmetic), lo = w - 16*hi; w == 16*hi + lo."""
+    Wq = np.asarray(Wq, dtype=np.int64)
+    assert np.abs(Wq).max(initial=0) <= BP_QMAX, "bit-plane weights must be in [-119, 119]"
+    hi = (Wq + 8) >> 4
+    lo = Wq - 16 * hi
+    assert hi.min(initial=0) >= -7 and hi.max(initial=0) <= 7 and lo.min(initial=0) >= -8 and lo.max(initial=0) <= 7
+    return hi, lo

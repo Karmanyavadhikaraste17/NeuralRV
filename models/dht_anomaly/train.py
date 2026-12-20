@@ -128,8 +128,8 @@ def write_compiled_model(out, acc_f, acc_q):
  * Input: int8[16], input[0] = T (deg C), input[1] = RH (%), rest 0 (raw DHT11 integers;
  * input scale pinned to 1.0, zero-point 0).
  *
- * Build: add  nrv_nn/nrv_nn.c  to the firmware sources.  For the NPU path add
- *        -DNRV_USE_NPU -Ihal  and  hal/npu.c  (see sw/nrv_nn/nrv_nn.h).
+ * Build: add  nrv_nn/nrv_nn.c  to the firmware sources.  For the legacy NPU path add
+ *        -DNRV_USE_NPU -Ihal  and  nrv_nn/backend_npu_legacy.c hal/npu.c  (see sw/nrv_nn/nrv_nn.h).
  */
 {h}
 {c}

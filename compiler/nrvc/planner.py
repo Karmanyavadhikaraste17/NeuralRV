@@ -22,6 +22,16 @@ def plan(Q):
             last[t] = n_ops  # live until copied out
     if Q.exit is not None and Q.exit["tensor"] in first:
         last[Q.exit["tensor"]] = n_ops
+    casc = getattr(Q, "cascade", None)
+    if casc is not None:
+        # escalation re-runs ops >= first bit-plane layer after the cheap pass: every tensor
+        # produced before that point and read from it on must survive the whole cheap pass.
+        f0 = casc["first"]
+        for i, op in enumerate(Q.ops):
+            if i >= f0:
+                for t in op["inputs"]:
+                    if t in first and first[t] < f0:
+                        last[t] = n_ops
     tensors = sorted(first, key=lambda t: (-Q.size(t), first[t]))
     placed = []  # (off, size, first, last, name)
     offsets = {}

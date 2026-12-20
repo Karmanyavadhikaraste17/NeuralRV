@@ -1,0 +1,25 @@
+[INFO DRT-0199]   Number of violations = 39006.                                 
+[INFO DRT-0199]   Number of violations = 25246.                                 
+[INFO DRT-0199]   Number of violations = 22890.                                 
+[INFO DRT-0199]   Number of violations = 9282.                                  
+[INFO DRT-0199]   Number of violations = 4542.                                  
+[INFO DRT-0199]   Number of violations = 2564.                                  
+[INFO DRT-0199]   Number of violations = 1804.                                  
+[INFO DRT-0199]   Number of violations = 1353.                                  
+[INFO DRT-0199]   Number of violations = 876.                                   
+[INFO DRT-0199]   Number of violations = 606.                                   
+[INFO DRT-0199]   Number of violations = 303.                                   
+[INFO DRT-0199]   Number of violations = 192.                                   
+[INFO DRT-0199]   Number of violations = 144.                                   
+[INFO DRT-0199]   Number of violations = 75.                                    
+[INFO DRT-0199]   Number of violations = 48.                                    
+[INFO DRT-0199]   Number of violations = 48.                                    
+[INFO DRT-0199]   Number of violations = 0.                                     
+62:                    'tt_v21_50/runs/run2/01-openroad-repairantennas             
+66:                    'tt_v21_50/runs/run2/01-openroad-repairantennas             
+69:                    'tt_v21_50/runs/run2/01-openroad-repairantennas             
+82:+ repair_antennas sky130_fd_sc_hd__diode_2 -iterations 5 -ratio_margin 15       
+106:[INFO GRT-0012] Found 316 antenna violations.                                   
+107:[INFO GRT-0302] Inserted 61 jumpers for 53 nets.                                
+108:[INFO GRT-0012] Found 280 antenna violations.                                   
+109:[04:10:47] WARNING  [GRT-0243] Unable to repair antennas on net  openroad.py:314

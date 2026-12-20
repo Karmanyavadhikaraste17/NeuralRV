@@ -3,89 +3,176 @@
  */
 #include "nrv_nn.h"
 
-/* weight fetch for int8 or packed int4 */
-static inline int32_t nrv_wget(const void *W, int wbits, int o, int k, int K)
+#if defined(__GNUC__) || defined(__clang__)
+#define NRV_WEAK __attribute__((weak))
+#else
+#define NRV_WEAK
+#endif
+
+static inline int32_t nrv_nib_lo(uint8_t b) { return (int32_t)((int8_t)(uint8_t)(b << 4) >> 4); }
+static inline int32_t nrv_nib_hi(uint8_t b) { return (int32_t)((int8_t)b >> 4); }
+
+/* ------------------------------------------------------------------ */
+/* Weak default backends (portable C). CONTRACTS.md 6.                 */
+/* ------------------------------------------------------------------ */
+NRV_WEAK void nrv_backend_matvec_s8(const int8_t *W, const int8_t *x, int32_t *acc, int rows, int cols)
 {
-    if (wbits == 8) return ((const int8_t *)W)[(size_t)o * K + k];
-    {
-        uint8_t b = ((const uint8_t *)W)[(size_t)(o >> 1) * K + k];
-        uint8_t nib = (o & 1) ? (uint8_t)(b >> 4) : (uint8_t)(b & 0xF);
-        return (int32_t)((int8_t)(uint8_t)(nib << 4) >> 4);
+    for (int r = 0; r < rows; r++) {
+        const int8_t *wr = W + (size_t)r * cols;
+        int32_t s = 0;
+        for (int c = 0; c < cols; c++) s += (int32_t)wr[c] * x[c];
+        acc[r] = s;
     }
 }
 
+static void nrv_matvec_packed(const uint8_t *P, const int8_t *x, int32_t *acc, int rows, int cols)
+{
+    for (int r = 0; r < rows; r += 2) {
+        const uint8_t *pr = P + (size_t)(r >> 1) * cols;
+        int32_t a0 = 0, a1 = 0;
+        for (int c = 0; c < cols; c++) {
+            int32_t xv = x[c];
+            uint8_t b = pr[c];
+            a0 += nrv_nib_lo(b) * xv;
+            a1 += nrv_nib_hi(b) * xv;
+        }
+        acc[r] = a0;
+        if (r + 1 < rows) acc[r + 1] = a1;
+    }
+}
+
+NRV_WEAK void nrv_backend_matvec_bp(const uint8_t *Whi_packed, const uint8_t *Wlo_packed, const int8_t *x,
+                                    int32_t *acc_hi, int32_t *acc_lo, int rows, int cols, int do_lo)
+{
+    nrv_matvec_packed(Whi_packed, x, acc_hi, rows, cols);
+    if (do_lo) nrv_matvec_packed(Wlo_packed, x, acc_lo, rows, cols);
+}
+
 /* ------------------------------------------------------------------ */
+/* FC: y = requant(W x + bias_folded), rows in chunks through the hooks */
+/* ------------------------------------------------------------------ */
+#if (NRV_ROW_CHUNK % 2) != 0
+#error "NRV_ROW_CHUNK must be even (packed int4 / bit-plane row pairs)"
+#endif
+
+static void nrv_matvec_any(const int8_t *x, int K, const void *W, int wbits, int r0, int n, int32_t *acc)
+{
+    if (wbits == 8)
+        nrv_backend_matvec_s8((const int8_t *)W + (size_t)r0 * K, x, acc, n, K);
+    else
+        nrv_backend_matvec_bp((const uint8_t *)W + (size_t)(r0 >> 1) * K, (const uint8_t *)0, x,
+                              acc, (int32_t *)0, n, K, 0);
+}
+
 void nrv_fc_s8(const int8_t *x, int K, const void *W, int wbits, const int32_t *bias,
                int O, const nrv_qp_t *qp, int8_t *y)
 {
-    const int32_t zp = qp->in_zp;
-    if (wbits == 8) {
-        const int8_t *w = (const int8_t *)W;
-        for (int o = 0; o < O; o++) {
-            int32_t acc = bias[o];
-            const int8_t *wr = w + (size_t)o * K;
-            for (int k = 0; k < K; k++) acc += ((int32_t)x[k] - zp) * wr[k];
-            y[o] = nrv_requant(acc, qp->M0[o], qp->shift[o], qp->out_zp, qp->act_min, qp->act_max);
-        }
-    } else {
-        const uint8_t *w = (const uint8_t *)W;
-        for (int o = 0; o < O; o += 2) {
-            const uint8_t *wr = w + (size_t)(o >> 1) * K;
-            int32_t a0 = bias[o];
-            int32_t a1 = (o + 1 < O) ? bias[o + 1] : 0;
-            for (int k = 0; k < K; k++) {
-                int32_t xv = (int32_t)x[k] - zp;
-                uint8_t b = wr[k];
-                a0 += xv * (int32_t)((int8_t)(uint8_t)(b << 4) >> 4);
-                a1 += xv * (int32_t)((int8_t)b >> 4);
-            }
-            y[o] = nrv_requant(a0, qp->M0[o], qp->shift[o], qp->out_zp, qp->act_min, qp->act_max);
-            if (o + 1 < O)
-                y[o + 1] = nrv_requant(a1, qp->M0[o + 1], qp->shift[o + 1], qp->out_zp,
-                                       qp->act_min, qp->act_max);
+    int32_t acc[NRV_ROW_CHUNK];
+    for (int r0 = 0; r0 < O; r0 += NRV_ROW_CHUNK) {
+        int n = O - r0 < NRV_ROW_CHUNK ? O - r0 : NRV_ROW_CHUNK;
+        nrv_matvec_any(x, K, W, wbits, r0, n, acc);
+        for (int r = 0; r < n; r++) {
+            int o = r0 + r;
+            y[o] = nrv_requant(acc[r] + bias[o], qp->M0[o], qp->shift[o], qp->out_zp,
+                               qp->act_min, qp->act_max);
         }
     }
+}
+
+/* Bit-plane FC / one output pixel of a bit-plane conv. */
+static void nrv_bp_rows(const int8_t *x, int K, const uint8_t *Whi, const uint8_t *Wlo,
+                        const int32_t *bias, int O, const nrv_qp_t *qp, int8_t *y, int mode,
+                        int32_t *store)
+{
+    int32_t ah[NRV_ROW_CHUNK], al[NRV_ROW_CHUNK];
+    for (int r0 = 0; r0 < O; r0 += NRV_ROW_CHUNK) {
+        int n = O - r0 < NRV_ROW_CHUNK ? O - r0 : NRV_ROW_CHUNK;
+        const uint8_t *ph = Whi + (size_t)(r0 >> 1) * K;
+        const uint8_t *pl = Wlo + (size_t)(r0 >> 1) * K;
+        if (mode == NRV_BP_FULL) {
+            nrv_backend_matvec_bp(ph, pl, x, ah, al, n, K, 1);
+        } else if (mode == NRV_BP_REUSE) {
+            nrv_backend_matvec_bp(pl, (const uint8_t *)0, x, al, (int32_t *)0, n, K, 0);  /* low plane only */
+            for (int r = 0; r < n; r++) ah[r] = store[r0 + r];
+        } else {
+            nrv_backend_matvec_bp(ph, (const uint8_t *)0, x, ah, (int32_t *)0, n, K, 0);
+            if (store) for (int r = 0; r < n; r++) store[r0 + r] = ah[r];
+        }
+        for (int r = 0; r < n; r++) {
+            int o = r0 + r;
+            int32_t acc = (int32_t)((uint32_t)ah[r] << 4) + bias[o];
+            if (mode != NRV_BP_CHEAP) acc += al[r];
+            y[o] = nrv_requant(acc, qp->M0[o], qp->shift[o], qp->out_zp, qp->act_min, qp->act_max);
+        }
+    }
+}
+
+void nrv_fc_bp_s8(const int8_t *x, int K, const uint8_t *Whi, const uint8_t *Wlo,
+                  const int32_t *bias, int O, const nrv_qp_t *qp, int8_t *y, int mode, int32_t *store)
+{
+    nrv_bp_rows(x, K, Whi, Wlo, bias, O, qp, y, mode, store);
 }
 
 /* ------------------------------------------------------------------ */
-void nrv_conv2d_s8(const int8_t *x, const nrv_conv_geo_t *g, const void *W, int wbits,
-                   const int32_t *bias, const nrv_qp_t *qp, int8_t *y)
+/* Conv: im2col one output pixel (padding taps = in_zp), then the FC path */
+/* ------------------------------------------------------------------ */
+static void nrv_im2col_fill(const int8_t *x, const nrv_conv_geo_t *g, int oy, int ox, int8_t zp, int8_t *col)
 {
-    const int C = g->in_c, IH = g->in_h, IW = g->in_w;
-    const int K = g->k_h * g->k_w * C;
-    const int32_t zp = qp->in_zp;
-    for (int oy = 0; oy < g->out_h; oy++) {
-        for (int ox = 0; ox < g->out_w; ox++) {
-            int8_t *yo = y + ((size_t)oy * g->out_w + ox) * g->out_c;
-            for (int o = 0; o < g->out_c; o++) {
-                int32_t acc = bias[o];
-                for (int ky = 0; ky < g->k_h; ky++) {
-                    int iy = oy * g->s_h - g->pad_t + ky * g->d_h;
-                    if (iy < 0 || iy >= IH) continue;
-                    for (int kx = 0; kx < g->k_w; kx++) {
-                        int ix = ox * g->s_w - g->pad_l + kx * g->d_w;
-                        if (ix < 0 || ix >= IW) continue;
-                        const int8_t *xp = x + ((size_t)iy * IW + ix) * C;
-                        int kb = (ky * g->k_w + kx) * C;
-                        if (wbits == 8) {
-                            const int8_t *wp = (const int8_t *)W + (size_t)o * K + kb;
-                            for (int c = 0; c < C; c++) acc += ((int32_t)xp[c] - zp) * wp[c];
-                        } else {
-                            for (int c = 0; c < C; c++)
-                                acc += ((int32_t)xp[c] - zp) * nrv_wget(W, 4, o, kb + c, K);
-                        }
-                    }
-                }
-                yo[o] = nrv_requant(acc, qp->M0[o], qp->shift[o], qp->out_zp, qp->act_min, qp->act_max);
+    const int C = g->in_c;
+    for (int ky = 0; ky < g->k_h; ky++) {
+        int iy = oy * g->s_h - g->pad_t + ky * g->d_h;
+        for (int kx = 0; kx < g->k_w; kx++) {
+            int ix = ox * g->s_w - g->pad_l + kx * g->d_w;
+            int8_t *cp = col + (ky * g->k_w + kx) * C;
+            if (iy < 0 || iy >= g->in_h || ix < 0 || ix >= g->in_w) {
+                for (int c = 0; c < C; c++) cp[c] = zp;
+            } else {
+                const int8_t *xp = x + ((size_t)iy * g->in_w + ix) * C;
+                for (int c = 0; c < C; c++) cp[c] = xp[c];
             }
         }
     }
 }
 
-void nrv_conv1d_s8(const int8_t *x, const nrv_conv_geo_t *g, const void *W, int wbits,
-                   const int32_t *bias, const nrv_qp_t *qp, int8_t *y)
+static const int8_t *nrv_column(const int8_t *x, const nrv_conv_geo_t *g, int oy, int ox,
+                                int8_t zp, int8_t *col)
 {
-    nrv_conv2d_s8(x, g, W, wbits, bias, qp, y);
+    /* 1x1 unpadded conv: the column is the input pixel itself, no copy */
+    if (g->k_h == 1 && g->k_w == 1 && g->pad_t == 0 && g->pad_l == 0 &&
+        oy * g->s_h < g->in_h && ox * g->s_w < g->in_w)
+        return x + ((size_t)(oy * g->s_h) * g->in_w + (size_t)ox * g->s_w) * g->in_c;
+    nrv_im2col_fill(x, g, oy, ox, zp, col);
+    return col;
+}
+
+void nrv_conv2d_s8(const int8_t *x, const nrv_conv_geo_t *g, const void *W, int wbits,
+                   const int32_t *bias, const nrv_qp_t *qp, int8_t *y, int8_t *col)
+{
+    const int K = g->k_h * g->k_w * g->in_c;
+    for (int oy = 0; oy < g->out_h; oy++)
+        for (int ox = 0; ox < g->out_w; ox++) {
+            const int8_t *xc = nrv_column(x, g, oy, ox, (int8_t)qp->in_zp, col);
+            nrv_fc_s8(xc, K, W, wbits, bias, g->out_c, qp, y + ((size_t)oy * g->out_w + ox) * g->out_c);
+        }
+}
+
+void nrv_conv1d_s8(const int8_t *x, const nrv_conv_geo_t *g, const void *W, int wbits,
+                   const int32_t *bias, const nrv_qp_t *qp, int8_t *y, int8_t *col)
+{
+    nrv_conv2d_s8(x, g, W, wbits, bias, qp, y, col);
+}
+
+void nrv_conv_bp_s8(const int8_t *x, const nrv_conv_geo_t *g, const uint8_t *Whi, const uint8_t *Wlo,
+                    const int32_t *bias, const nrv_qp_t *qp, int8_t *y, int8_t *col,
+                    int mode, int32_t *store)
+{
+    const int K = g->k_h * g->k_w * g->in_c, O = g->out_c;
+    for (int oy = 0; oy < g->out_h; oy++)
+        for (int ox = 0; ox < g->out_w; ox++) {
+            size_t pix = (size_t)oy * g->out_w + ox;
+            const int8_t *xc = nrv_column(x, g, oy, ox, (int8_t)qp->in_zp, col);
+            nrv_bp_rows(xc, K, Whi, Wlo, bias, O, qp, y + pix * O, mode, store ? store + pix * O : (int32_t *)0);
+        }
 }
 
 /* ------------------------------------------------------------------ */
@@ -222,90 +309,4 @@ int32_t nrv_margin_s32(const int32_t *x, int n, int *top1)
     return n < 2 ? 0 : (int32_t)(x[t1] - second);
 }
 
-/* ================================================================== */
-/* NPU path                                                            */
-/* ================================================================== */
-#ifdef NRV_USE_NPU
-#include "npu.h"   /* sw/hal/npu.h (or a host emulator with the same API) */
-
-#if NRV_NPU_N != 4
-#error "sw/hal/npu.h exposes a 4x4 array; NRV_NPU_N must be 4"
-#endif
-
-uint32_t nrv_npu_launches = 0;
-
-/* Stage one 4x4 tile: rows = output channels o0..o0+3, cols = k0..k0+3. */
-static void npu_stage(int buf, const int8_t *xv, int K, const void *W, int wbits,
-                      int O, int o0, int k0)
-{
-    for (int r = 0; r < 4; r++) {
-        int8_t w[4] = {0, 0, 0, 0};
-        int o = o0 + r;
-        if (o < O)
-            for (int c = 0; c < 4; c++)
-                if (k0 + c < K) w[c] = (int8_t)nrv_wget(W, wbits, o, k0 + c, K);
-        npu_load_weight_row(buf, r, w[0], w[1], w[2], w[3]);
-    }
-    int8_t a[4];
-    for (int c = 0; c < 4; c++) a[c] = (k0 + c < K) ? xv[k0 + c] : 0;
-    npu_set_activations(buf, a[0], a[1], a[2], a[3]);
-}
-
-/* acc[r] += sum_k W[o0+r][k] * xv[k] over all K, ping-ponging the two buffers. */
-static void npu_matvec4(const int8_t *xv, int K, const void *W, int wbits, int O, int o0,
-                        int32_t acc[4])
-{
-    int kt = (K + 3) / 4;
-    npu_stage(0, xv, K, W, wbits, O, o0, 0);
-    npu_launch(0, 0, 0);
-    nrv_npu_launches++;
-    for (int t = 1; t <= kt; t++) {
-        int cur = t & 1, prev = cur ^ 1;
-        if (t < kt) npu_stage(cur, xv, K, W, wbits, O, o0, t * 4);  /* overlaps compute */
-        npu_wait_done();
-        for (int r = 0; r < 4; r++) acc[r] += npu_read_result(prev, r);
-        if (t < kt) { npu_launch(cur, 0, 0); nrv_npu_launches++; }
-    }
-}
-
-void nrv_fc_s8_npu(const int8_t *x, int K, const void *W, int wbits, const int32_t *bias_npu,
-                   int O, const nrv_qp_t *qp, int8_t *y)
-{
-    for (int o0 = 0; o0 < O; o0 += 4) {
-        int32_t acc[4] = {0, 0, 0, 0};
-        npu_matvec4(x, K, W, wbits, O, o0, acc);
-        for (int r = 0; r < 4 && o0 + r < O; r++) {
-            int o = o0 + r;
-            y[o] = nrv_requant(acc[r] + bias_npu[o], qp->M0[o], qp->shift[o], qp->out_zp,
-                               qp->act_min, qp->act_max);
-        }
-    }
-}
-
-void nrv_conv2d_s8_npu(const int8_t *x, const nrv_conv_geo_t *g, const void *W, int wbits,
-                       const int32_t *bias_npu, const nrv_qp_t *qp, int8_t *y, int8_t *scratch)
-{
-    const int C = g->in_c;
-    const int K = g->k_h * g->k_w * C;
-    const int8_t zp = (int8_t)qp->in_zp;
-    for (int oy = 0; oy < g->out_h; oy++)
-        for (int ox = 0; ox < g->out_w; ox++) {
-            /* im2col: padding taps are filled with in_zp so (x - zp) == 0 there */
-            for (int ky = 0; ky < g->k_h; ky++) {
-                int iy = oy * g->s_h - g->pad_t + ky * g->d_h;
-                for (int kx = 0; kx < g->k_w; kx++) {
-                    int ix = ox * g->s_w - g->pad_l + kx * g->d_w;
-                    int8_t *col = scratch + (ky * g->k_w + kx) * C;
-                    if (iy < 0 || iy >= g->in_h || ix < 0 || ix >= g->in_w) {
-                        for (int c = 0; c < C; c++) col[c] = zp;
-                    } else {
-                        const int8_t *xp = x + ((size_t)iy * g->in_w + ix) * C;
-                        for (int c = 0; c < C; c++) col[c] = xp[c];
-                    }
-                }
-            }
-            nrv_fc_s8_npu(scratch, K, W, wbits, bias_npu, g->out_c, qp,
-                          y + ((size_t)oy * g->out_w + ox) * g->out_c);
-        }
-}
-#endif /* NRV_USE_NPU */
+/* The legacy 4x4 NPU backend lives in backend_npu_legacy.c (strong hook overrides). */

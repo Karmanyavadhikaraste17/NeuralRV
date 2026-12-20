@@ -3,12 +3,16 @@
 module tb_core;
     parameter integer N        = 4;
     parameter integer ADAPTIVE = 1;
+    parameter integer PIPE_RECOMB = 1;
+    parameter integer DP_RESET = 0;
     localparam integer PAYW = 512;
     localparam integer MAXC = 200000;
 
     reg clk = 1'b0, rst_n = 1'b0;
     always #5 clk = ~clk;
 
+    reg              bp_hi = 0, cnt_en = 1;
+    wire [9:0]       lane_ops;
     reg              mode_w4 = 0, zskip_en = 0, w_we = 0, x_valid = 0, acc_clear = 0, cnt_clear = 0;
     reg [N-1:0]      row_en = {N{1'b1}};
     reg [7:0]        x_zp = 0;
@@ -23,9 +27,10 @@ module tb_core;
     // gate-level netlist from yosys (parameters already elaborated)
     nrv_vmm_core dut (
 `else
-    nrv_vmm_core #(.N(N), .ADAPTIVE(ADAPTIVE), .COUNTERS(1)) dut (
+    nrv_vmm_core #(.N(N), .ADAPTIVE(ADAPTIVE), .COUNTERS(1), .PIPE_RECOMB(PIPE_RECOMB), .DP_RESET(DP_RESET)) dut (
 `endif
-        .clk(clk), .rst_n(rst_n), .mode_w4(mode_w4), .zskip_en(zskip_en), .row_en(row_en),
+        .clk(clk), .rst_n(rst_n), .mode_w4(mode_w4), .bp_hi(bp_hi), .lane_ops(lane_ops), .cnt_en(cnt_en),
+        .zskip_en(zskip_en), .row_en(row_en),
         .x_zp(x_zp), .w_we(w_we), .w_row(w_row), .w_data(w_data), .w_be(w_be), .x_valid(x_valid),
         .x_data(x_data), .acc_clear(acc_clear), .y_out(y_out), .busy(busy),
         .cnt_clear(cnt_clear), .cnt_cycles(c_cyc), .cnt_macs(c_mac), .cnt_gzero(c_gz),
@@ -55,7 +60,7 @@ module tb_core;
             hdr = cmds[i][PAYW+31:PAYW];
             pay = cmds[i][PAYW-1:0];
             w_we = 0; x_valid = 0; acc_clear = 0; cnt_clear = 0;
-            mode_w4 = hdr[8]; zskip_en = hdr[9]; x_zp = hdr[17:10];
+            mode_w4 = hdr[8]; zskip_en = hdr[9]; x_zp = hdr[17:10]; bp_hi = hdr[26]; cnt_en = ~hdr[27];
             case (hdr[3:0])
                 4'd0: ;
                 4'd1: row_en = pay[N-1:0];
@@ -85,8 +90,8 @@ module tb_core;
             endcase
             i = i + 1;
         end
-        $display("RESULT tb_core N=%0d ADAPTIVE=%0d: checks=%0d compares_ok=%0d fails=%0d %s",
-                 N, ADAPTIVE, nchk, ok, bad, (bad == 0 && ok > 0) ? "PASS" : "FAIL");
+        $display("RESULT tb_core N=%0d ADAPTIVE=%0d PIPE=%0d DP_RESET=%0d: checks=%0d compares_ok=%0d fails=%0d %s",
+                 N, ADAPTIVE, PIPE_RECOMB, DP_RESET, nchk, ok, bad, (bad == 0 && ok > 0) ? "PASS" : "FAIL");
         $finish;
     end
 endmodule

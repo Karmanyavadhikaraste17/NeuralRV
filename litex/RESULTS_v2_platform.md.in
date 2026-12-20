@@ -1,0 +1,87 @@
+
+## 4. The platform itself: what runs (litex_sim, Verilator, nrv_soc = VexRiscv full+cfu + npu_v2 bus + CFU)
+
+The SDK programs are unchanged `sdk/examples`, built with `make TARGET=litex APP=examples/<app>` and
+booted by the LiteX BIOS from main RAM (`make ... litex-sim`). Captured UART output:
+
+```
+ BIOS CRC passed (a7438b14)
+ LiteX git sha1: 0795032
+CPU:		VexRiscv_FullCfu @ 1MHz
+BUS:		wishbone 32-bit data/32-bit addr
+MAIN RAM:	512.0KiB
+Executing booted program at 0x40000000
+--============== Liftoff! ==============--
+Hello from NeuralRV!
+board=DE2-115 clk=1000000 Hz baud=115200
+mtime=723316 cycles, millis=723
+sum of squares 1..10 = 385 (expect 385)
+[nrv] exit(0)
+```
+(`board=DE2-115` is a string constant in the example; the clock is the 1 MHz simulation clock.)
+
+`examples/blink` (`[io]` lines are printed by the simulation whenever the GPIO output pins change):
+```
+blink: LEDG[3:0] counts every 250 ms
+[io] cycle=    720369 gpio_out=0x00000001
+[io] cycle=    984026 gpio_out=0x00000000
+[io] cycle=   1247567 gpio_out=0x00000001
+[io] cycle=   1511085 gpio_out=0x00000002
+[io] cycle=   1774604 gpio_out=0x00000003
+```
+The step here is 263.5 k cycles rather than 250 k. The old `nrv_delay_ms` recomputed a 64-bit deadline
+every millisecond (+54 cycles/ms, which is +5% at 1 MHz and 0.1% at 50 MHz). It now computes one deadline.
+
+| item | status |
+|---|---|
+| `blink`, `hello_printf`, `button_led`, `uart_echo`, `timer_interrupt` (TARGET=litex, BOARD = sim / de2_115 / arty) | all 15 build; hello_printf + blink run in litex_sim (above) |
+| Arduino boards *NeuralRV LiteX (DE2-115)*, *(Arty A7)*, *(litex_sim)* | Blink compiles and links with the boards.txt/platform.txt recipes (`litex/arduino_compile_check.py`), 7.8 KB `.text` |
+| VMM IRQ (LiteX EventManager) and LiteX DMA mem-to-mem | self-tests PASS (coupling_bench) |
+| npu_v2 through both ports at once | 115/115 per-layer results + 21/21 whole-model results (3 CWRU models x 7 methods, 3 real windows each) bit-exact |
+| DE2-115 Quartus project (`boards/de2_115_nrv.py`) | generated (Verilog, .qsf/.sdc/.qpf, BIOS); **not compiled**: no Quartus here |
+| Arty A7 Vivado project (`boards/arty_nrv.py`) | generated (Verilog, .tcl/.xdc, BIOS); **not compiled**: no Vivado here |
+| Zephyr `litex_vexriscv` hello_world | build script + overlay (`zephyr/`); not re-verified in this session |
+
+## 5. Resources: estimates for nrv_soc vs measured numbers for the own-core SoC
+
+The nrv_soc numbers come from **yosys generic synthesis** (`synth/yosys_nrv_soc.sh`, Yosys 0.33) of the
+whole Verilog that LiteX generates for each board. They are **estimates, not fitter results**. The own-core
+numbers are the student's measured Quartus 24.1 runs (`docs/QUARTUS_RESULTS.md`, 19 Dec 2026).
+
+| design | flow | logic | registers | block RAM | multipliers | Fmax |
+|---|---|---:|---:|---:|---:|---|
+| own-core legacy SoC (4x4 NPU) | **Quartus 24.1 fitter, measured** | 15,186 LEs | 7,563 | 115 M9K | 24 (9-bit) | 52.4 MHz (slow 85C) |
+| own-core SoC + NPU v2.0 | **Quartus 24.1 fitter, measured** | 20,032 LEs | 8,965 | 121 M9K | 40 (9-bit) | 42.6 MHz (slow 85C) |
+| nrv_soc on DE2-115 (both npu_v2 ports, SDRAM ctrl, BIOS ROM) | yosys `synth_intel cycloneive`, **estimate** | 55,378 LUT4 | 28,964 | 44 M9K | 0 (all in LUTs) | not measured |
+| nrv_soc on Arty A7 (both ports, DDR3 LiteDRAM, BIOS ROM) | yosys `synth_xilinx xc7`, **estimate** | 14,180 LUT6 | 9,181 | 24.5 BRAM36 | 52 DSP48E1 | not measured |
+
+Per block, same yosys flows:
+
+| block | C4E LUT4 | C4E FF | C4E M9K | xc7 LUT6 | xc7 FF | xc7 BRAM | xc7 DSP |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| VexRiscv full+cfu (4 KiB I$ + 4 KiB D$) | 6,994 | 1,712 | 12 | 2,676 | 1,548 | 5 | 4 |
+| npu_v2 loose: nrv_vmm_axil (N=4) | 14,835 | 3,917 | 8 | 5,188 | 3,273 | 1 | 36 |
+| npu_v2 tight: Cfu (nrv_vmm_cfu, 1 KB WBUF) | 19,543 | 9,484 | 0 | 2,425 | 1,292 | 0 | 12 |
+
+How to read the Cyclone IV estimate. It is **pessimistic, so do not compare it 1:1 with the Quartus LEs**:
+* Yosys does not map to the Cyclone IV embedded 9x9/18x18 multipliers. Every multiplier is built in LUTs.
+  On Artix-7 the same design uses 52 DSPs, and the EP4CE115 has 532 9-bit multipliers.
+* The CFU's 1 KB weight buffer is not inferred as RAM. On Cyclone IV it becomes about 8 k flip-flops plus
+  read multiplexers (9,484 FFs, 0 M9K). On Artix-7 it becomes LUTRAM (88 cells). A synchronous-read
+  coding of `WBUF` in `rtl/npu_v2/nrv_vmm_cfu.v` should let Quartus put it into 1-2 M9K. That is a
+  student-RTL change, so it is not made here.
+* The same yosys C4E flow counted 19.0 k LUT4 for the own-core CPU and 48.4 k LUT4 for its legacy NPU
+  (`synth/yosys_compare.md`). Quartus measured 15.2 k LEs for the whole own-core SoC once RAM inference
+  was fixed. So this flow over-counts multiplier- and RAM-heavy designs by a large factor.
+
+**Projection (engineering estimate, not a measurement).** Use the Artix-7 count (14.2 k LUT6 with DSPs
+and BRAM inferred) and the usual 1.3-1.8 LE per LUT6. This puts nrv_soc on the DE2-115 at roughly
+**18-26 k LEs (16-23% of the EP4CE115)**, about 50 M9K and a few dozen 9-bit multipliers. That is
+similar in size to the own-core SoC with NPU v2.0 (20 k LEs). It carries both npu_v2 ports, an SDRAM
+controller and a BIOS. **Fmax is unknown until Quartus runs.** VexRiscv `full` alone usually reaches
+50 MHz on Cyclone IV. The npu_v2 v2.0 datapath limited the own-core SoC to 42.6 MHz. v2.1 has
+`PIPE_RECOMB=1` (the default in `nrv_vmm_axil`) to shorten that path. If 50 MHz fails, regenerate with
+`--sys-clk-freq 40e6`.
+
+Next measurement: `python3 boards/de2_115_nrv.py`, then compile `gateware/` with Quartus 24.1 on Windows,
+and add LEs, M9K, multipliers and Fmax as a row of `docs/QUARTUS_RESULTS.md`.

@@ -48,6 +48,12 @@ module fpga_top_pipeline #(
     input  wire       uart_rxd,        // RS-232 RXD
     output wire [6:0] HEX0, HEX1, HEX2, HEX3,
     output wire [6:0] HEX4, HEX5, HEX6, HEX7
+`ifdef NRV_BOARD_I2C
+    // Sensor / power-monitor I2C bus (Dec 2026): open-drain, GPIO16 = SCL, GPIO17 = SDA.
+    // Pins on the DE2-115 GPIO header: see synth/NeuralRV_DE2_115.qsf (NRV_BOARD_I2C block).
+    , inout wire      i2c_scl,
+    inout  wire       i2c_sda
+`endif
 );
 
     // -------------------------------------------------------------------------
@@ -118,7 +124,15 @@ module fpga_top_pipeline #(
     // -------------------------------------------------------------------------
     wire [31:0] gpio_oe, gpio_out, gpio_in;
     assign led     = gpio_out[3:0];
+`ifdef NRV_BOARD_I2C
+    // open drain: a pin is driven low only when DIR = 1 and OUT = 0, otherwise released
+    // (pull-ups on the sensor boards). Its level is read back through GPIO.IN.
+    assign i2c_scl = (gpio_oe[16] & ~gpio_out[16]) ? 1'b0 : 1'bz;
+    assign i2c_sda = (gpio_oe[17] & ~gpio_out[17]) ? 1'b0 : 1'bz;
+    assign gpio_in = {14'd0, i2c_sda, i2c_scl, 7'd0, sensor_in, 8'd0};
+`else
     assign gpio_in = {23'd0, sensor_in, 8'd0};   // sensor_in is synchronised inside gpio.v
+`endif
 
     wire        uart_irq, timer_irq, npu_irq;
     wire [63:0] cycle_count, instr_count;

@@ -1,0 +1,326 @@
+{
+ "float": {
+  "clean": 0.9989130434782608,
+  "noisy": 0.9942028985507246,
+  "hard": 0.8576086956521739
+ },
+ "float_s": {
+  "clean": 0.9985507246376811,
+  "noisy": 0.9876811594202899,
+  "hard": 0.8416666666666667
+ },
+ "vibnet_cwru": {
+  "arch": "base",
+  "weights": "INT8",
+  "acc": {
+   "clean": 0.9996376811594203,
+   "noisy": 0.9931159420289855,
+   "hard": 0.8630434782608696
+  },
+  "cascade": null,
+  "threshold": null,
+  "params": 7578,
+  "macs": 487744,
+  "arena": 6144,
+  "store_bytes": 0,
+  "bitexact": {
+   "ref": [
+    70,
+    70
+   ],
+   "npu_emul": [
+    70,
+    70
+   ]
+  },
+  "rv32": {
+   "model": {
+    "text": 520,
+    "rodata": 8754,
+    "data": 0,
+    "bss": 6240
+   },
+   "lib": {
+    "text": 5836,
+    "rodata": 0,
+    "data": 0,
+    "bss": 0
+   },
+   "dinit": 25900,
+   "linked": true,
+   "link_err": "",
+   "own_soc": {
+    "imem": 35256,
+    "dmem": 19090,
+    "fits": false
+   }
+  }
+ },
+ "vibnet_cwru_w4": {
+  "arch": "base",
+  "weights": "INT4",
+  "acc": {
+   "clean": 0.9996376811594203,
+   "noisy": 0.9934782608695653,
+   "hard": 0.8583333333333333
+  },
+  "cascade": null,
+  "threshold": null,
+  "params": 7578,
+  "macs": 487744,
+  "arena": 6144,
+  "store_bytes": 0,
+  "bitexact": {
+   "ref": [
+    70,
+    70
+   ],
+   "npu_emul": [
+    70,
+    70
+   ]
+  },
+  "rv32": {
+   "model": {
+    "text": 520,
+    "rodata": 5018,
+    "data": 0,
+    "bss": 6240
+   },
+   "lib": {
+    "text": 5836,
+    "rodata": 0,
+    "data": 0,
+    "bss": 0
+   },
+   "dinit": 14592,
+   "linked": true,
+   "link_err": "",
+   "own_soc": {
+    "imem": 23948,
+    "dmem": 15354,
+    "fits": true
+   }
+  }
+ },
+ "vibnet_cwru_bp": {
+  "arch": "base",
+  "weights": "bit-plane cascade",
+  "acc": {
+   "clean": 0.9992753623188406,
+   "noisy": 0.9923913043478261,
+   "hard": 0.8626811594202899
+  },
+  "cascade": {
+   "clean": {
+    "acc_cheap": 0.9996376811594203,
+    "acc_full": 0.9978260869565218,
+    "esc_rate": 0.0014492753623188692
+   },
+   "noisy": {
+    "acc_cheap": 0.9920289855072464,
+    "acc_full": 0.991304347826087,
+    "esc_rate": 0.01666666666666672
+   },
+   "hard": {
+    "acc_cheap": 0.8623188405797102,
+    "acc_full": 0.8536231884057971,
+    "esc_rate": 0.18007246376811592
+   }
+  },
+  "threshold": 8,
+  "params": 7578,
+  "macs": 487744,
+  "arena": 6144,
+  "store_bytes": 8192,
+  "bitexact": {
+   "ref": [
+    350,
+    350
+   ],
+   "npu_emul": [
+    350,
+    350
+   ]
+  },
+  "rv32": {
+   "model": {
+    "text": 1124,
+    "rodata": 9114,
+    "data": 12,
+    "bss": 14436
+   },
+   "lib": {
+    "text": 5836,
+    "rodata": 0,
+    "data": 0,
+    "bss": 0
+   },
+   "dinit": 27000,
+   "linked": true,
+   "link_err": "",
+   "own_soc": {
+    "imem": 36960,
+    "dmem": 27658,
+    "fits": false
+   }
+  }
+ },
+ "vibnet_cwru_s": {
+  "arch": "small",
+  "weights": "INT8",
+  "acc": {
+   "clean": 0.9981884057971014,
+   "noisy": 0.9876811594202899,
+   "hard": 0.8416666666666667
+  },
+  "cascade": null,
+  "threshold": null,
+  "params": 3034,
+  "macs": 219296,
+  "arena": 3072,
+  "store_bytes": 0,
+  "bitexact": {
+   "ref": [
+    70,
+    70
+   ],
+   "npu_emul": [
+    70,
+    70
+   ]
+  },
+  "rv32": {
+   "model": {
+    "text": 520,
+    "rodata": 3890,
+    "data": 0,
+    "bss": 3152
+   },
+   "lib": {
+    "text": 5836,
+    "rodata": 0,
+    "data": 0,
+    "bss": 0
+   },
+   "dinit": 11364,
+   "linked": true,
+   "link_err": "",
+   "own_soc": {
+    "imem": 20720,
+    "dmem": 11138,
+    "fits": true
+   }
+  }
+ },
+ "vibnet_cwru_s_w4": {
+  "arch": "small",
+  "weights": "INT4",
+  "acc": {
+   "clean": 0.9981884057971014,
+   "noisy": 0.9884057971014493,
+   "hard": 0.8336956521739131
+  },
+  "cascade": null,
+  "threshold": null,
+  "params": 3034,
+  "macs": 219296,
+  "arena": 3072,
+  "store_bytes": 0,
+  "bitexact": {
+   "ref": [
+    70,
+    70
+   ],
+   "npu_emul": [
+    70,
+    70
+   ]
+  },
+  "rv32": {
+   "model": {
+    "text": 520,
+    "rodata": 2406,
+    "data": 0,
+    "bss": 3152
+   },
+   "lib": {
+    "text": 5836,
+    "rodata": 0,
+    "data": 0,
+    "bss": 0
+   },
+   "dinit": 6836,
+   "linked": true,
+   "link_err": "",
+   "own_soc": {
+    "imem": 16192,
+    "dmem": 9654,
+    "fits": true
+   }
+  }
+ },
+ "vibnet_cwru_s_bp": {
+  "arch": "small",
+  "weights": "bit-plane cascade",
+  "acc": {
+   "clean": 0.9978260869565218,
+   "noisy": 0.9880434782608696,
+   "hard": 0.8315217391304348
+  },
+  "cascade": {
+   "clean": {
+    "acc_cheap": 0.9971014492753624,
+    "acc_full": 0.9985507246376811,
+    "esc_rate": 0.003260869565217428
+   },
+   "noisy": {
+    "acc_cheap": 0.9873188405797102,
+    "acc_full": 0.9876811594202899,
+    "esc_rate": 0.020289855072463725
+   },
+   "hard": {
+    "acc_cheap": 0.8253623188405798,
+    "acc_full": 0.8297101449275363,
+    "esc_rate": 0.22536231884057967
+   }
+  },
+  "threshold": 8,
+  "params": 3034,
+  "macs": 219296,
+  "arena": 4096,
+  "store_bytes": 8192,
+  "bitexact": {
+   "ref": [
+    350,
+    350
+   ],
+   "npu_emul": [
+    350,
+    350
+   ]
+  },
+  "rv32": {
+   "model": {
+    "text": 1132,
+    "rodata": 4122,
+    "data": 12,
+    "bss": 12372
+   },
+   "lib": {
+    "text": 5836,
+    "rodata": 0,
+    "data": 0,
+    "bss": 0
+   },
+   "dinit": 12068,
+   "linked": true,
+   "link_err": "",
+   "own_soc": {
+    "imem": 22036,
+    "dmem": 20602,
+    "fits": true
+   }
+  }
+ }
+}

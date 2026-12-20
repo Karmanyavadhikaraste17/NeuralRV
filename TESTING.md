@@ -1,6 +1,7 @@
 # NeuralRV - test status
 
-**Last full run: 19 Dec 2026**, `./run_all_tests.sh --long` on Linux (2 vCPU container).
+**Last full run: 20 Dec 2026 00:17**, `./run_all_tests.sh --long` on Linux (2 vCPU container), **ALL SUITES PASSED**
+(arduino skipped: arduino-cli not installed in this container; it passed on 19 Dec).
 Re-run it on your PC and replace this table with your own result; the script
 prints the same Markdown table at the end. Logs go to `build/test_all/`.
 
@@ -8,22 +9,45 @@ prints the same Markdown table at the end. Logs go to `build/test_all/`.
 
 | suite | command | result | detail | time |
 |---|---|---|---|---:|
-| rtl | `scripts/run_regression.sh` | **PASS** | 15 / 15 (elaboration x3 incl. `NRV_NPU_V2`, Verilator `-Wall` lint of every module + SoC with NPU v2, Yosys `check -assert`, 5 unit TBs, `soc_smoke` firmware on `soc_top` and on the board top at 50 MHz and 25 MHz/PLL) | 34 s |
-| sdk | `sdk/sim/run_all.sh` | **PASS** | 12 / 12 C programs on the full SoC RTL (Verilator): hello_printf, blink, timer_interrupt, seg7_counter, npu_matvec_selftest, dht_anomaly (CPU), dht_anomaly (`USE_NPU=1`), uart_echo (RX IRQ), button_led, hw_selftest, vmm_adaptive_demo (SoC with `NRV_NPU_V2`), UART bootloader protocol v2 | 19 s (cached builds) |
-| npu_v2 | `sim/npu_v2/run_all.sh --quick` | **PASS** | 25 / 25 (lint, requant/confidence/core/AXI-Lite/AXI4/CFU, Icarus + Verilator, N = 4 and 8, ASIC-ICG and baseline variants) | 76 s |
-| compiler | `compiler/tests/run_all.py` | **PASS** | qmath (200 k random cases) + 5 op-coverage models x 200 inputs, reference C and NPU-emulated C bit-exact vs the golden model | 6 s |
-| litex_cfu | `iverilog litex/sim/tb/tb_nrv_dot4.v litex/rtl/*.v` | **PASS** | 20,000 random CFU operations | 1 s |
-| arduino | `arduino-cli compile` Blink, SerialEcho + Blink on the RTL | **PASS** | 3 / 3 | 25 s |
-| sync | generated-file checks | **PASS** | `sdk/soc/gen_regs.py --check`, `sdk/include/nrv_vmm_regs.h` == `rtl/npu_v2/nrv_vmm_regs.h`, Arduino SDK copy current | 1 s |
-| vibration (`--long`) | `sdk/examples/vibration_ee` on the SoC | **PASS** | 4 windows, bit-exact (early-exit and full outputs) | 96 s |
+| rtl | `scripts/run_regression.sh` | **PASS** | 17 / 17: elaboration x3 (incl. `NRV_NPU_V2`), Verilator `-Wall` lint of every module + SoC with NPU v2 + SoC with `NEURALRV_QUARTUS_BRAM`/`NRV_ASIC`, Yosys `check -assert`, 5 unit TBs, `soc_smoke` on `soc_top`, board top 50 MHz and 25 MHz/PLL, and on the **Quartus block-RAM DMEM path** (`tb_soc_top_quartus_bram`) | 36 s |
+| sdk | `sdk/sim/run_all.sh` | **PASS** | 21 / 21 on the full SoC RTL (Verilator): the 12 earlier programs + `pmu_wfi_selftest` (FPGA and **`NRV_ASIC`** builds), `sensors_selftest` (soft I2C, INA226, ADXL345, soft SPI), `power_monitor` + `ina226_logger.py`, **`always_on_vibration`** x3 (INT4 CPU, bit-plane cascade CPU, cascade with NPU v2.1 BP backend), `estimate.py`, logger self-test | 105 s |
+| npu_v2 | `sim/npu_v2/run_all.sh --quick` | **PASS** | 38 / 38 (engineer A, v2.1 bit-plane) | 108 s |
+| compiler | `compiler/tests/run_all.py` | **PASS** | qmath + 5 op-coverage models, ref + NPU-emul, bit-exact | 16 s |
+| litex_cfu | `iverilog litex/sim/tb/tb_nrv_dot4.v litex/rtl/*.v` | **PASS** | 20,000 random CFU operations | 0 s |
+| arduino | `arduino-cli compile` | SKIP here | arduino-cli not installed in this container | |
+| sync | generated-file checks | **PASS** | register map (incl. PMU), `nrv_vmm_regs.h` copy (v2.1), Arduino SDK copy | 1 s |
+| tools | `scripts/test_tools.py` | **PASS** | 8 checks: elf2hex DMEM lanes, flash_jtag byte-lane MIF updater, ina226_logger (self-test + sim log), estimate.py (FPGA + ASIC YAML) | 0 s |
+| vibration (`--long`) | `sdk/examples/vibration_ee` on the SoC | **PASS** | 4 windows bit-exact; adaptive 6.88 M / full 10.84 M cycles | 65 s |
+
+### Low power and the always-on application (full-SoC simulation, 25 MHz)
+
+| test | result |
+|---|---|
+| WFI + timer IRQ | ISR once, **mepc = wfi + 4**, 2,907 sleep cycles of which 2,904 with the core clock enable low |
+| WFI with MIE = 0 | wakes without a trap after 1,899 cycles; ISR runs when MIE is set |
+| WFI with IRQ already pending | no sleep (0 cycles) |
+| `NRV_ASIC` build | same results and cycle counts; core-0 ICG suppressed 44,790 clock edges |
+| 10 timer periods of 5,000 cycles, 500 cycles of work | duty 22.8 % (active 11,803 / sleep 39,995) |
+| soft I2C, INA226 model | busy 60.0 mA / sleeping 21.7 mA at 3.3 V; CURRENT register within 0.1 % of shunt/R |
+| ADXL345 read_x (soft I2C, "400 kHz") | ~12 k cycles = 0.5 ms per sample at 25 MHz (MMIO-bound) |
+
+`always_on_vibration` (CWRU noisy test windows, shortened windows = last 64 samples per
+window over I2C, energy levels 100/100/20/5, MIN_LEVEL 30, SKIP_LEVEL 10; all decisions
+and logits equal to the nrvc golden model):
+
+| build | model | per-window result | inference cycles |
+|---|---|---|---|
+| CPU | `vibnet_cwru_s_w4` (INT4) | 4/4 match | 4.97 M (199 ms @ 25 MHz) |
+| CPU cascade | `vibnet_cwru_s_bp` | EXIT, ESCALATE, ACCEPT_CHEAP, SKIP - 4/4 match | 5.37 M cheap, 10.64 M escalated, 260 skip |
+| NPU v2.1 BP backend | `vibnet_cwru_s_bp` | same decisions, 4/4 match; 997 BP jobs, 16 cross-checked vs C, 0 mismatch | 3.98 M cheap, 8.73 M escalated (**1.35x / 1.22x faster**); accelerator busy only 217 k cycles |
 
 Extra cross-check: `hw_selftest` also passes under Icarus (`SIM=iverilog`,
 1.23 M cycles, 2 min), so the result does not depend on Verilator.
 
 Tool versions: Icarus Verilog 12.0, Verilator 5.020, Yosys 0.33,
 riscv64-unknown-elf-gcc 13.2.0 + picolibc 1.8.6, Python 3.13 (numpy 2.5.3,
-onnx 1.24.0, torch 2.16), arduino-cli 1.1.1. Not available here: Quartus (no
-FPGA numbers), a DE2-115 board.
+onnx 1.24.0, torch 2.16). Quartus numbers come from the student's PC (19 Dec 2026,
+`docs/BOARD_STEPS_QUARTUS.md`); not available here: a DE2-115 board.
 
 ## End-to-end ML on the SoC (full RTL simulation, 25 MHz clock assumed)
 
@@ -75,9 +99,15 @@ cycles (+1.2 %).
 
 ## Not verified here (needs your PC / the board)
 
-* Quartus compile: LEs, whether every cache array really becomes M9K, Fmax / slack
-  at 25 and 50 MHz, power (`docs/BOARD_STEPS_QUARTUS.md` has the procedure and a
-  results table).
+* Quartus: fit / timing / PowerPlay were measured on the student's PC on 19 Dec 2026
+  **before** the wave-3 RTL (PMU, WFI, I2C pins) was added - recompile and re-record.
+  The `NEURALRV_QUARTUS_BRAM` lane files and the new `flash_jtag.py` MIF updater are
+  verified here only in simulation / with synthetic .mif files.
+* The DE2-115 I2C pins (`NRV_BOARD_I2C`, PIN_AB22 / PIN_AC15) are taken from memory of the
+  board manual - verify before connecting sensors. No real INA226 / ADXL345 / MPU-6050 was
+  used: the drivers are verified against the behavioural models only (MPU-6050: not at all).
+* No energy number from a board exists; all µJ figures are level-1 estimates
+  (`docs/ENERGY_METHOD.md`).
 * Anything on the DE2-115 (UART output, LEDs, JTAG flashing via `make flash-jtag`).
 * `vibration_ee` on the board needs DMEM initialised from `vibration_ee.dmem.hex`
   (`DMEM_INIT_HEX`), because its 13 KB of constants do not fit the IMEM dinit path.

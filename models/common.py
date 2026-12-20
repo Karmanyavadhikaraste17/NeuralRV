@@ -68,6 +68,53 @@ def _size(objs):
     return tot
 
 
+def _section_bytes(obj, prefixes=(".rodata", ".srodata", ".data", ".sdata")):
+    """Concatenated contents of the initialised data sections of an rv32 object."""
+    p = subprocess.run(["riscv64-unknown-elf-objdump", "-h", obj], capture_output=True, text=True, check=True)
+    secs = [l.split()[1] for l in p.stdout.splitlines() if l.strip()[:1].isdigit()]
+    blob = b""
+    for s in secs:
+        if s.startswith(prefixes):
+            out = obj + ".sec.bin"
+            subprocess.run(["riscv64-unknown-elf-objcopy", "-O", "binary", "--only-section=" + s, obj, out], check=True)
+            b = open(out, "rb").read()
+            blob += b + b"\0" * ((-len(b)) % 4)
+            os.remove(out)
+    return blob
+
+
+def dinit_bytes(objs):
+    """IMEM bytes that sdk/tools/nrv_image.py 'dinit' spends to initialise these objects' .rodata/.data
+    in the own-core SoC (IMEM is fetch-only, DMEM is filled by li/sw sequences at boot):
+    zero word -> sw (4 B); new value -> li (4 or 8 B) + sw (4 B)."""
+    tot, last = 0, None
+    for o in objs:
+        b = _section_bytes(o)
+        for i in range(0, len(b), 4):
+            w = int.from_bytes(b[i:i + 4], "little", signed=True)
+            if w == 0:
+                tot += 4
+                continue
+            if w != last:
+                tot += 4 if -2048 <= w < 2048 else 8
+                last = w
+            tot += 4
+    return tot
+
+
+IMEM_BYTES = DMEM_BYTES = 32 * 1024
+RUNTIME_TEXT = 3000    # crt0 + HAL + printf-free main of a typical sdk app (approx.)
+STACK_BYTES = 4096     # sdk/ld/neuralrv.ld default __nrv_stack_size
+
+
+def soc_fit(sz):
+    """Does model + nrv_nn fit the own-core SoC (IMEM 32 KiB fetch-only, DMEM 32 KiB)?"""
+    m, l = sz["model"], sz["lib"]
+    imem = m["text"] + l["text"] + sz["dinit"] + RUNTIME_TEXT
+    dmem = m["rodata"] + m["data"] + l["rodata"] + l["data"] + m["bss"] + l["bss"] + STACK_BYTES
+    return dict(imem=imem, dmem=dmem, fits=bool(imem <= IMEM_BYTES and dmem <= DMEM_BYTES))
+
+
 def rv32_build(gen_dir, name, npu=False):
     """Cross-compile model + nrv_nn (+ hal/npu.c) for rv32im and link a tiny ELF. Returns size dict."""
     suf = "_npu" if npu else ""
@@ -77,7 +124,7 @@ def rv32_build(gen_dir, name, npu=False):
     flags = RV_FLAGS + ["-I", gen_dir, "-I", NN]
     if npu:
         flags += ["-DNRV_USE_NPU", "-I", HAL]
-        srcs.append(os.path.join(HAL, "npu.c"))
+        srcs += [os.path.join(NN, "backend_npu_legacy.c"), os.path.join(HAL, "npu.c")]
     objs = []
     for s in srcs:
         o = os.path.join(objdir, os.path.basename(s).replace(".c", ".o"))
@@ -94,5 +141,7 @@ def rv32_build(gen_dir, name, npu=False):
     elf = os.path.join(objdir, f"{name}.elf")
     link = subprocess.run([RV_CC] + flags + [mainc] + objs + ["-Wl,--gc-sections", "-o", elf],
                           capture_output=True, text=True)
-    return dict(model=model_only, lib=lib, linked=(link.returncode == 0),
+    res = dict(model=model_only, lib=lib, dinit=dinit_bytes(objs), linked=(link.returncode == 0),
                 link_err=link.stderr[-400:] if link.returncode else "")
+    res["own_soc"] = soc_fit(res)
+    return res

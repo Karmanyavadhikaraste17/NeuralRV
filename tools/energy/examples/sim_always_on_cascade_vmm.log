@@ -1,0 +1,18 @@
+[ADXL345] 256 waveform samples from /home/claude/neuralrv/sdk/examples/always_on_vibration/adxl_wave.hex
+[TB] DMEM preloaded from sdk/build/simapps/always_on_vibration-vibnet_cwru_s_bp-vmm/always_on_vibration.dmem.hex
+[TB] firmware /home/claude/neuralrv/sdk/build/sim/verilator/npu_v2/firmware.hex, max 80000000 cycles
+[UART] always_on_vibration: model vibnet_cwru_s_bp + NPU v2.1 BP backend, 1024-sample windows, sample 600 us, gap 0 ms
+[UART] accelerometer ADXL345, INA226 present
+[UART] win 0: class 9 (OR021) ALARM action EXIT margin 69 | inference 3979819 cyc | active 4752450 sleep 288079 (gated 287887) cyc, duty 94.3 % | 3300 mV 46100 uA | label 9, golden 9 match
+[UART] win 1: class 1 (B007) ALARM action ESCALATE margin 0 | inference 8734787 cyc | active 9507417 sleep 288079 (gated 287887) cyc, duty 97.1 % | 3300 mV 46120 uA | label 3, golden 1 match
+[UART] win 2: class 1 (B007) ALARM action ACCEPT_CHEAP margin 1 | inference 3846284 cyc | active 4618925 sleep 288079 (gated 287887) cyc, duty 94.1 % | 3300 mV 46100 uA | label 1, golden 1 match
+[UART] win 3: class -1 (-) ok    action SKIP margin 0 | inference 258 cyc | active 772899 sleep 288079 (gated 287887) cyc, duty 72.8 % | 3300 mV 46100 uA | label 5, golden -1 match
+[UART] summary: 4 windows, avg inference 5520296 cycles, actions EXIT 1 ESCALATE 1 ACCEPT_CHEAP 1 SKIP 1
+[UART] PMU: active 19651691 sleep 1152316 gated 1151548 wakeups 256 npu_on 16561280 -> duty 94.5 %
+[UART] ENERGY_CSV,windows=4,active=19651691,sleep=1152316,gated=1151548,npu_on=16561280,npu_busy=217263,inferences=3,inf_cycles=16560890
+[UART] NPU v2.1 backend: 997 BP jobs (217263 accelerator cycles), 145 weight uploads, 0 fallbacks, 16 cross-checked, 0 mismatches
+[UART] ALWAYS-ON PASSED
+[TB] low power: cpu0 sleep 1152316 cycles, clock-enable low 1151548, gclk edges 23755223 of 23755232; cpu1 clock-enable low 23755175 cycles
+[TB] ADXL345 model served 256 samples
+[TB] exit(0) after 23755232 cycles (950209 us @ 25000000 Hz), instret=10535747
+- /home/claude/neuralrv/sdk/sim/tb_sdk.v:136: Verilog $finish

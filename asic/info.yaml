@@ -1,32 +1,35 @@
-# Tiny Tapeout project information (yaml_version 6 format of the TT template).
-# Copy to the root of a repository created from the TT verilog template
-# (https://github.com/TinyTapeout/ttsky-verilog-template), with src/ and test/.
+# Tiny Tapeout project information (ttsky-verilog-template, yaml_version 6)
 project:
-  title:        "NeuralRV adaptive INT8/INT4 VMM slice"
-  author:       "FILL IN"
-  discord:      ""
-  description:  "4x4 weight-stationary INT8 VMM (W8A8 / W4A8), zero-skip with operand isolation, row clock gating, bit-exact requant, confidence-margin early exit, activity counters"
+  title:        "NeuralRV adaptive INT8 VMM with bit-plane escalation"
+  author:       "FILL IN"      # your name
+  discord:      ""             # optional
+  description:  "4x4 INT8 VMM: W8A8/W4A8, bit-plane cheap pass + partial-sum-reuse escalation (exact W8A8), confidence/energy policy, zero-skip, clock gating, BENCH energy mode"
   language:     "Verilog"
   clock_hz:     50000000
 
-  # 8x2 = 16 tiles (~1378 x 226 um on sky130). See asic/README.md (area table).
+  # How many tiles your design occupies? 8x2 = 1378.16 x 225.76 um on sky130A
   tiles: "8x2"
 
-  top_module:  "tt_um_neuralrv_vmm"
+  # Your top module name must start with "tt_um_". Make it unique by including your github username:
+  top_module:  "tt_um_neuralrv_vmm"     # rename to tt_um_<github user>_neuralrv before submitting (also in src/ and test/tb.v)
 
+  # List your project's source files here.
+  # Source files must be in ./src and you must list each source file separately, one per line.
+  # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
   source_files:
     - "tt_um_neuralrv_vmm.v"
     - "nrv_vmm_core.v"
     - "nrv_vmm_row.v"
     - "nrv_icg.v"
-    - "nrv_requant.v"
     - "nrv_requant_mc.v"
+    - "nrv_requant.v"
     - "nrv_confidence.v"
 
-# Pinout (see docs/info.md for the command set)
+# The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
+# This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
 pinout:
   # Inputs
-  ui[0]: "D0 (command/payload byte)"
+  ui[0]: "D0 command/payload byte"
   ui[1]: "D1"
   ui[2]: "D2"
   ui[3]: "D3"
@@ -36,7 +39,7 @@ pinout:
   ui[7]: "D7"
 
   # Outputs
-  uo[0]: "Q0 (read byte at RA)"
+  uo[0]: "Q0 read byte at RA"
   uo[1]: "Q1"
   uo[2]: "Q2"
   uo[3]: "Q3"
@@ -46,14 +49,14 @@ pinout:
   uo[7]: "Q7"
 
   # Bidirectional pins
-  uio[0]: "WR strobe (in, rising edge consumes ui_in)"
-  uio[1]: "RD strobe (in, rising edge increments RA)"
-  uio[2]: ""
-  uio[3]: ""
+  uio[0]: "WR strobe (in)"
+  uio[1]: "RD strobe (in)"
+  uio[2]: "ELVL0 energy level bit 0 (in)"
+  uio[3]: "ELVL1 energy level bit 1 (in)"
   uio[4]: "BUSY (out)"
   uio[5]: "DONE (out)"
-  uio[6]: "EXIT (out, confidence margin >= threshold)"
-  uio[7]: "ESCALATE (out, re-run in W8A8 requested)"
+  uio[6]: "EXIT (out)"
+  uio[7]: "ESCALATE (out)"
 
 # Do not change!
 yaml_version: 6

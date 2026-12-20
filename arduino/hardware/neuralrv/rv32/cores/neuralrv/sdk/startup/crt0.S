@@ -69,12 +69,15 @@ _start:
 4:  j       4b
     .size   _start, . - _start
 
-/* Losing core: interrupts off, no loads/stores, spins on its own I$ forever. */
+/* Losing core: interrupts off (mie = 0), no loads/stores. Since Dec 2026 WFI
+ * really sleeps: with mie = 0 nothing can wake it, so the hart stays clock-gated
+ * (PMU.STATUS.CPU1_GATED). On older RTL WFI is a NOP and this is a spin loop. */
     .globl  __nrv_park
 __nrv_park:
     csrw    mie, zero
     csrw    mstatus, zero
-5:  j       5b
+5:  wfi
+    j       5b
 
 /* ---------------------------------------------------------------------------
  * Trap vector (mtvec, direct mode). Saves the 16 caller-saved registers,

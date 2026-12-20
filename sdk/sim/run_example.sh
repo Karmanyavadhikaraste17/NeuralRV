@@ -8,6 +8,8 @@
 # Env: RTL_DIR (default ../rtl), SIM=iverilog|verilator (default iverilog),
 #      SIM_BUILD (scratch dir, default build/sim); SIM defaults to verilator when installed
 #      NRV_NPU_V2=1  build the SoC with the adaptive VMM (rtl/npu_v2) at slot 4
+#      NRV_ASIC=1    build with `define NRV_ASIC (ICG clock gates in the core / PMU)
+#      sim/models/*.v (I2C sensor models: INA226, ADXL345) are always included
 #      The repository RTL is simulated exactly as-is (all three former
 #      sim/rtl_patches are fixed upstream since 19 Dec 2026).
 # Plusargs: +uart_in=TEXT  +stop_after=N  +gpio_in=HEX  +dmem=file.dmem.hex
@@ -24,6 +26,8 @@ OUT="${SIM_BUILD:-$SDK/build/sim}"
 mkdir -p "$OUT"
 [ "${SIM}" = verilator ] && OUT="$OUT/verilator" && mkdir -p "$OUT"
 [ "${NRV_NPU_V2:-0}" = 1 ] && OUT="$OUT/npu_v2" && mkdir -p "$OUT"
+[ "${NRV_ASIC:-0}" = 1 ] && OUT="$OUT/asic" && mkdir -p "$OUT"
+MODELS_DIR="$SDK/../sim/models"
 
 # firmware is read at run time ($readmemh) from a fixed path -> one compile serves all apps
 cp "$HEX" "$OUT/firmware.hex"
@@ -32,7 +36,7 @@ FW="$OUT/firmware.hex"
 # private RTL snapshot (never touches the repo); rebuilt when any source changes
 V2="${NRV_NPU_V2:-0}"
 V2_SRCS=(); [ -d "$RTL_DIR/npu_v2" ] && V2_SRCS=("$RTL_DIR"/npu_v2/*.v)
-STAMP_NEW="$(cat "$RTL_DIR"/*.v "${V2_SRCS[@]}" "$HERE"/tb_sdk.v | cksum | cut -d' ' -f1)-$SIM-v2=$V2"
+STAMP_NEW="$(cat "$RTL_DIR"/*.v "${V2_SRCS[@]}" "$HERE"/tb_sdk.v "$MODELS_DIR"/*.v | cksum | cut -d' ' -f1)-$SIM-v2=$V2-asic=${NRV_ASIC:-0}"
 STAMP_OLD="$(cat "$OUT/.stamp" 2>/dev/null || true)"
 REBUILD=1; [ "$STAMP_NEW" = "$STAMP_OLD" ] && REBUILD=0
 if [ $REBUILD = 1 ]; then
@@ -43,8 +47,9 @@ if [ $REBUILD = 1 ]; then
   fi
 fi
 DEFS=(); [ "$V2" = 1 ] && DEFS=(-DNRV_NPU_V2)
-# every RTL file except FPGA board tops
-mapfile -t SRCS < <(ls "$OUT"/rtl/*.v | grep -v -E '/fpga_top' )
+[ "${NRV_ASIC:-0}" = 1 ] && DEFS+=(-DNRV_ASIC)
+# every RTL file except FPGA board tops, plus the simulation-only sensor models
+mapfile -t SRCS < <(ls "$OUT"/rtl/*.v | grep -v -E '/fpga_top' ; ls "$MODELS_DIR"/*.v)
 
 case "$SIM" in
   iverilog)

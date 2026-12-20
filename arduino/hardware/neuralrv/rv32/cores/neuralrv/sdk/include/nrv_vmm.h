@@ -113,6 +113,59 @@ typedef struct {
 void nrv_vmm_read_counters(nrv_vmm_counters_t *c);
 void nrv_vmm_clear_counters(void);
 
+/* ------------------------------------------------------------------------
+ * v2.1 bit-plane (BP) jobs - CONTRACTS.md 5, rtl/npu_v2/README.md "BP job".
+ * W = 16*hi + lo (W in [-119,119]); cheap pass = hi plane (x16), escalation adds
+ * the lo plane on top of the kept partial sums -> exact W8A8 result. Decision in
+ * hardware from margin, THRESH, ENERGY_LEVEL, MIN_LEVEL, SKIP_LEVEL.
+ * ---------------------------------------------------------------------- */
+
+/** 1 if the accelerator implements BP jobs (FEATURES.BP); *pd gets the max outputs per job. */
+int nrv_vmm_bp_supported(uint32_t *pd);
+
+/** Number of WMEM words of one plane of a C x K BP layer (N = 4: T = ceil(C/8) tiles, K/4 chunks). */
+static inline uint32_t nrv_vmm_bp_plane_words(int C, int K) { return (uint32_t)(((C + 7) / 8) * (K / 4) * 4); }
+
+/** Split INT8 weights W[C][K] (K % 4 == 0) into hi/lo planes and pack both in the BP
+ *  layout; hi/lo need nrv_vmm_bp_plane_words(C, K) words each. */
+void nrv_vmm_pack_bp(uint32_t *hi, uint32_t *lo, const int8_t *W, int C, int K);
+/** Same from one plane already packed like INT4 / nrv_nn (byte[p][k] = ch 2p+1 << 4 | ch 2p),
+ *  i.e. the L*_WH / L*_WL arrays of a compiled model; K % 4 == 0. */
+void nrv_vmm_pack_bp_plane(uint32_t *dst, const uint8_t *packed, int C, int K);
+
+/** One BP job. */
+typedef struct {
+    uint32_t kt;            /**< K / 4 */
+    uint32_t xbase;         /**< XMEM word base of x */
+    int8_t   x_zp;          /**< activation zero point */
+    uint32_t wbase_hi;      /**< WMEM word base of the hi plane */
+    uint32_t wbase_lo;      /**< WMEM word base of the lo plane */
+    uint32_t nout;          /**< C (<= PD) */
+    uint32_t poff;          /**< parameter-table offset (BIAS/M0/SHIFT[(c + poff) mod PD]) */
+    uint32_t threshold;     /**< EXIT if margin >= threshold */
+    uint32_t min_level;     /**< ESCALATE only if level >= min_level */
+    uint32_t skip_level;    /**< SKIP if level < skip_level (with skip_en) */
+    uint32_t energy_level;  /**< written to ENERGY_LEVEL before START */
+    int      auto_esc;      /**< allow ESCALATE */
+    int      skip_en;       /**< allow SKIP */
+    int      full;          /**< BP_FULL: always escalate (exact hidden layer) */
+    int      zskip;         /**< zero-skip */
+    int      conf_acc32;    /**< confidence on INT32 accumulators instead of INT8 outputs */
+} nrv_vmm_bp_job_t;
+
+typedef struct {
+    uint32_t decision;      /**< NRV_DEC_EXIT / ESCALATE / ACCEPT / SKIP */
+    int      top1;          /**< -1 if SKIP */
+    uint32_t margin;
+    uint32_t seq_cycles;    /**< accelerator busy cycles of the job */
+} nrv_vmm_bp_result_t;
+
+/** Start a BP job and wait (polling). Returns 0 or -1 on timeout. OUT8 / ACC (raw
+ *  accumulators: 16*acc_hi, or 16*acc_hi + acc_lo when escalated) hold the result. */
+int nrv_vmm_bp_run(const nrv_vmm_bp_job_t *job, nrv_vmm_bp_result_t *res);
+/** Decision name ("EXIT", "ESCALATE", "ACCEPT_CHEAP", "SKIP"). */
+const char *nrv_vmm_decision_name(uint32_t d);
+
 #ifdef __cplusplus
 }
 #endif

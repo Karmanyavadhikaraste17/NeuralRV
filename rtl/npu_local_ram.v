@@ -30,7 +30,7 @@ module npu_local_ram (
     input  wire        we_A,   // Port A write enable (1=Write, 0=Read)
     input  wire [8:0]  addr_A, // 9-bit word address (0 to 511 words)
     input  wire [31:0] din_A,  // 32-bit write data payload
-    output wire [31:0] dout_A, // 32-bit registered read data payload
+    output wire [31:0] dout_A, // 32-bit registered read data payload (holds until the next read)
     
     // =========================================================================
     // Port B: NPU Compute & Hardware Controller Channel
@@ -39,45 +39,48 @@ module npu_local_ram (
     input  wire        we_B,   // Port B write enable (1=Write, 0=Read)
     input  wire [8:0]  addr_B, // 9-bit word address (0 to 511 words)
     input  wire [31:0] din_B,  // 32-bit write data payload
-    output wire [31:0] dout_B  // 32-bit registered read data payload
+    output wire [31:0] dout_B  // 32-bit registered read data payload (holds until the next read)
 );
 
     // -------------------------------------------------------------------------
     // Dual-Port Embedded Memory Array: 512 words x 32 bits = 2048 bytes (2 KB)
     // Inferred as dedicated Block RAM (Altera M9K / Xilinx BRAM) during synthesis.
-    // Unconditional synchronous read per port + external read-hold mux ensures
-    // Quartus Cyclone IV infers altsyncram M9K while preserving exact ena_A/B
-    // read-data hold semantics.
     // -------------------------------------------------------------------------
     reg [31:0] ram [0:511];
-    reg [31:0] q_A, q_B;
-    reg        rd_A_d, rd_B_d;
-    reg [31:0] hold_A, hold_B;
 
-    // Port A Synchronous Process (CPU / AXI4 / DMA)
-    always @(posedge clk) begin
-        if (ena_A && we_A) begin
+    // -------------------------------------------------------------------------
+    // FIX (Dec 2026, found by the first Quartus compile of the DE2-115 top):
+    // the read used to be "if (ena) if (we) write else dout <= ram[addr]", i.e. a
+    // read *enable* folded into the RAM output register. Quartus 24.1 did not map
+    // that to an M9K output register (the array became logic + an asynchronous
+    // read). Now each port reads unconditionally and synchronously (plain block-RAM
+    // template), and the "dout only changes on a read" behaviour of the old
+    // module is rebuilt outside the RAM: rd_* remembers that the last cycle was a
+    // read, hold_* keeps the last read value. Cycle-for-cycle identical outputs.
+    // -------------------------------------------------------------------------
+    reg [31:0] q_A, q_B, hold_A, hold_B;
+    reg        rd_A, rd_B;
+
+    always @(posedge clk) begin                 // Port A (CPU / AXI4 / DMA)
+        if (ena_A && we_A)
             ram[addr_A] <= din_A;
-        end
         q_A <= ram[addr_A];
     end
 
-    // Port B Synchronous Process (NPU Systolic Compute Engine)
-    always @(posedge clk) begin
-        if (ena_B && we_B) begin
+    always @(posedge clk) begin                 // Port B (NPU engine)
+        if (ena_B && we_B)
             ram[addr_B] <= din_B;
-        end
         q_B <= ram[addr_B];
     end
 
-    always @(posedge clk) begin
-        rd_A_d <= ena_A && !we_A;
-        if (rd_A_d) hold_A <= q_A;
-        rd_B_d <= ena_B && !we_B;
-        if (rd_B_d) hold_B <= q_B;
+    always @(posedge clk) begin                 // hold registers (outside the RAM)
+        rd_A <= ena_A & ~we_A;
+        rd_B <= ena_B & ~we_B;
+        if (rd_A) hold_A <= q_A;
+        if (rd_B) hold_B <= q_B;
     end
 
-    assign dout_A = rd_A_d ? q_A : hold_A;
-    assign dout_B = rd_B_d ? q_B : hold_B;
+    assign dout_A = rd_A ? q_A : hold_A;
+    assign dout_B = rd_B ? q_B : hold_B;
 
 endmodule

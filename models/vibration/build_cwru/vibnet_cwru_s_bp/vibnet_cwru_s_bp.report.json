@@ -1,0 +1,247 @@
+{
+ "name": "vibnet_cwru_s_bp",
+ "arena_bytes": 4096,
+ "naive_bytes": 8220,
+ "params": 3034,
+ "macs": 219296,
+ "const_bytes": 3562,
+ "layers": [
+  {
+   "i": 0,
+   "op": "conv",
+   "name": "/convs.0/Conv",
+   "out": [
+    1,
+    256,
+    8
+   ],
+   "wbits": 8,
+   "bitplane": false,
+   "macs": 30720,
+   "offset": 0
+  },
+  {
+   "i": 1,
+   "op": "maxpool",
+   "name": "/MaxPool",
+   "out": [
+    1,
+    128,
+    8
+   ],
+   "wbits": null,
+   "bitplane": false,
+   "macs": 0,
+   "offset": 2048
+  },
+  {
+   "i": 2,
+   "op": "conv",
+   "name": "/convs.1/Conv",
+   "out": [
+    1,
+    128,
+    16
+   ],
+   "wbits": 8,
+   "bitplane": true,
+   "macs": 81920,
+   "offset": 0
+  },
+  {
+   "i": 3,
+   "op": "maxpool",
+   "name": "/MaxPool_1",
+   "out": [
+    1,
+    64,
+    16
+   ],
+   "wbits": null,
+   "bitplane": false,
+   "macs": 0,
+   "offset": 3072
+  },
+  {
+   "i": 4,
+   "op": "conv",
+   "name": "/convs.2/Conv",
+   "out": [
+    1,
+    64,
+    16
+   ],
+   "wbits": 8,
+   "bitplane": true,
+   "macs": 81920,
+   "offset": 0
+  },
+  {
+   "i": 5,
+   "op": "maxpool",
+   "name": "/MaxPool_2",
+   "out": [
+    1,
+    32,
+    16
+   ],
+   "wbits": null,
+   "bitplane": false,
+   "macs": 0,
+   "offset": 1024
+  },
+  {
+   "i": 6,
+   "op": "conv",
+   "name": "/convs.3/Conv",
+   "out": [
+    1,
+    32,
+    16
+   ],
+   "wbits": 8,
+   "bitplane": true,
+   "macs": 24576,
+   "offset": 0
+  },
+  {
+   "i": 7,
+   "op": "avgpool",
+   "name": "/ReduceMean",
+   "out": [
+    1,
+    1,
+    16
+   ],
+   "wbits": null,
+   "bitplane": false,
+   "macs": 0,
+   "offset": 512
+  },
+  {
+   "i": 8,
+   "op": "fc",
+   "name": "/fc/Gemm",
+   "out": [
+    1,
+    1,
+    10
+   ],
+   "wbits": 8,
+   "bitplane": true,
+   "macs": 160,
+   "offset": 0
+  }
+ ],
+ "cascade": {
+  "layers": [
+   2,
+   4,
+   6,
+   8
+  ],
+  "reuse_op": 2,
+  "threshold": 8,
+  "min_level": 1,
+  "skip_level": 0,
+  "store_bytes": 8192
+ },
+ "tiling": [
+  {
+   "name": "/convs.0/Conv",
+   "op": "conv",
+   "M": 256,
+   "O": 8,
+   "K": 15,
+   "macs": 30720,
+   "launches": 2048,
+   "util": 0.9375,
+   "staged_bytes": 40960,
+   "ws_staged_bytes": 8320,
+   "weight_bytes": 120,
+   "tiles": 8,
+   "resident_tiles": 62,
+   "fits_one_buffer": true,
+   "on_npu": true
+  },
+  {
+   "name": "/convs.1/Conv",
+   "op": "conv",
+   "M": 128,
+   "O": 16,
+   "K": 40,
+   "macs": 81920,
+   "launches": 5120,
+   "util": 1.0,
+   "staged_bytes": 102400,
+   "ws_staged_bytes": 21120,
+   "weight_bytes": 640,
+   "tiles": 40,
+   "resident_tiles": 62,
+   "fits_one_buffer": true,
+   "on_npu": true
+  },
+  {
+   "name": "/convs.2/Conv",
+   "op": "conv",
+   "M": 64,
+   "O": 16,
+   "K": 80,
+   "macs": 81920,
+   "launches": 5120,
+   "util": 1.0,
+   "staged_bytes": 102400,
+   "ws_staged_bytes": 21760,
+   "weight_bytes": 1280,
+   "tiles": 80,
+   "resident_tiles": 62,
+   "fits_one_buffer": false,
+   "on_npu": true
+  },
+  {
+   "name": "/convs.3/Conv",
+   "op": "conv",
+   "M": 32,
+   "O": 16,
+   "K": 48,
+   "macs": 24576,
+   "launches": 1536,
+   "util": 1.0,
+   "staged_bytes": 30720,
+   "ws_staged_bytes": 6912,
+   "weight_bytes": 768,
+   "tiles": 48,
+   "resident_tiles": 62,
+   "fits_one_buffer": true,
+   "on_npu": true
+  },
+  {
+   "name": "/fc/Gemm",
+   "op": "fc",
+   "M": 1,
+   "O": 10,
+   "K": 16,
+   "macs": 160,
+   "launches": 12,
+   "util": 0.8333333333333334,
+   "staged_bytes": 240,
+   "ws_staged_bytes": 240,
+   "weight_bytes": 160,
+   "tiles": 12,
+   "resident_tiles": 62,
+   "fits_one_buffer": true,
+   "on_npu": true
+  }
+ ],
+ "notes": [],
+ "early_exit": null,
+ "input": {
+  "scale": 0.0625,
+  "zp": 0,
+  "shape": [
+   1,
+   1024,
+   1
+  ]
+ }
+}

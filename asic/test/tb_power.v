@@ -10,7 +10,15 @@
 //   +work=idle  : +count cycles with the clock running and no activity
 //   +work=job   : realistic byte-serial job from the MCU: +kt chunks, each =
 //                 4 WROW + 1 XPUSH, then POST (requant + confidence)
-// plusargs: +mode +zs +spars +rowen +seed +count +kt +vcd=<file>
+//   +bp=1       : v2.1 bit-plane CHEAP pass: BPCFG(BP_FULL), BP_START, hi-plane
+//                 weights (+wfile, packed nibbles), window = BENCH burst (x16)
+//   +bp=2       : v2.1 ESCALATION pass: as bp=1, the hi BENCH burst + POST run
+//                 OUTSIDE the window (decision ESCALATE), then the lo-plane
+//                 weights (+wfile2) are loaded, the PRNG is re-seeded with the
+//                 same seed, and the window covers the lo BENCH burst that
+//                 accumulates on the kept partial sums.
+//                 E(escalated layer) = E(bp=1 window) + E(bp=2 window).
+// plusargs: +mode +zs +spars +rowen +seed +count +kt +bp +wfile2 +vcd=<file>
 // The period is set with -DPERIOD_NS=<ns> (default 20 = 50 MHz).
 // =============================================================================
 `timescale 1ns / 1ps
@@ -47,8 +55,9 @@ module tb_power;
     endtask
 
     reg [31:0] wmem [0:3];
-    reg [1023:0] wfile, vcd, work;
-    integer mode, zs, spars, rowen, seed, count, kt, i, r, t0, t1, ncyc;
+    reg [31:0] wmem2 [0:3];
+    reg [1023:0] wfile, wfile2, vcd, work;
+    integer mode, zs, spars, rowen, seed, count, kt, bp, i, r, t0, t1, ncyc;
     reg [31:0] xr;
     initial begin
         if (!$value$plusargs("mode=%d", mode))   mode = 0;
@@ -61,7 +70,10 @@ module tb_power;
         if (!$value$plusargs("wfile=%s", wfile)) wfile = "weights.hex";
         if (!$value$plusargs("vcd=%s", vcd))     vcd = "power.vcd";
         if (!$value$plusargs("work=%s", work))   work = "bench";
+        if (!$value$plusargs("bp=%d", bp))       bp = 0;
+        if (!$value$plusargs("wfile2=%s", wfile2)) wfile2 = wfile;
         $readmemh(wfile, wmem);
+        $readmemh(wfile2, wmem2);
 
         repeat (5) @(negedge clk); rst_n = 1'b1; repeat (5) @(negedge clk);
         wr(8'h07);                                   // counters clear
@@ -73,12 +85,30 @@ module tb_power;
         wr32(8'h41, 32'h5000_0000); wr(8'h42); wr(8'h38);   // M0, shift = -8
         wr32(8'h30, 32'd10); wr32(8'h31, 32'd5);           // THRESH, BUDGET
         wr(8'h06);                                          // CLEAR_ACC
+        if (bp != 0) begin
+            wr(8'h0C); wr(8'h01);                           // BPCFG: BP_FULL
+            wr(8'h0F);                                      // BP_START (hi pass)
+        end
         for (r = 0; r < 4; r = r + 1) begin
             wr(8'h10 + r[7:0]);
             wr(wmem[r][7:0]); wr(wmem[r][15:8]); wr(wmem[r][23:16]); wr(wmem[r][31:24]);
         end
         wait_idle;
         repeat (10) @(posedge clk);
+        if (bp == 2) begin
+            // hi pass outside the window, then POST -> ESCALATE -> lo pass
+            wr(8'h09); wr(count[7:0]); wr(count[15:8]);
+            wait_idle;
+            wr(8'h08);
+            wait_idle;
+            for (r = 0; r < 4; r = r + 1) begin
+                wr(8'h10 + r[7:0]);
+                wr(wmem2[r][7:0]); wr(wmem2[r][15:8]); wr(wmem2[r][23:16]); wr(wmem2[r][31:24]);
+            end
+            wr32(8'h0B, seed);
+            wait_idle;
+            repeat (10) @(posedge clk);
+        end
 
         if (work == "bench") begin
             wr(8'h09); wr(count[7:0]);

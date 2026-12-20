@@ -55,9 +55,9 @@ your PC lacks). Latest results, cycle counts and tool versions: **[`TESTING.md`]
    (details in `arduino/README.md`), board "NeuralRV DE2-115", upload = JTAG.
 6. **NPU v2 on the board (optional):** uncomment `VERILOG_MACRO "NRV_NPU_V2=1"` in the
    .qsf, recompile, flash `sdk/examples/vmm_adaptive_demo`.
-7. Write the Quartus numbers (LEs, M9K, Fmax, power) into the tables in
-   `docs/BOARD_STEPS_QUARTUS.md` and `TESTING.md` - they are the only numbers
-   in this repo not measured yet.
+7. Quartus fit/timing/PowerPlay numbers (19 Dec 2026) are in `docs/BOARD_STEPS_QUARTUS.md`.
+   Still to record there: the board test and a **measured** power
+   (INA226 kit, `docs/ENERGY_METHOD.md`).
 
 ---
 
@@ -86,9 +86,11 @@ not a result.
 | L2 "MESI" cache, SD/MMC, Ethernet, SPI/QSPI, MIPI CSI-2 | **Stubs** (return `0xDEADBEEF`) | `docs/MEMORY_MAP.md` |
 | USB host | **Stub-level** (registers only, no PHY) | |
 | SDRAM controller | RTL exists but **pins are not connected** to the board top | |
-| FPGA (DE2-115) | Old fit: 84,620 LEs, -19.5 ns slack @ 50 MHz - **but that report is from an older top-level (`fpga_top_de2_115` + `axi4lite_*`)**. The current top (`fpga_top_pipeline`, ALTPLL, CLK_HZ = 25 MHz) has **not been compiled in Quartus yet** | `synth/*.summary`, `docs/BOARD_STEPS_QUARTUS.md` |
-| Fmax | Unknown until Quartus STA runs on the current RTL. Yosys logic-depth ranking only | `docs/TIMING_REPORT.md` |
-| Power | **Not yet measured** (no claim) | |
+| FPGA (DE2-115) | **MEASURED, Quartus 24.1, 19 Dec 2026** (after the DMEM / NPU-RAM block-RAM inference fix; the first compile needed 527,079 LEs and did not fit): legacy NPU **15,186 LEs (13 %), 7,563 regs, 115 M9K, 24 mults**; NPU v2.0 build 20,032 LEs, 8,965 regs, 121 M9K, 40 mults | `docs/AREA_REPORT.md` §0, `docs/BOARD_STEPS_QUARTUS.md` |
+| Fmax | **MEASURED** slow 85C: legacy 52.37 MHz (25 MHz run, +12.72 ns slack) / 54.71 MHz (50 MHz run, **+1.72 ns: 50 MHz supported**); NPU v2.0 42.64 MHz (stays at 25 MHz until v2.1 PIPE_RECOMB is compiled) | `docs/TIMING_REPORT.md` §0 |
+| Power | **PowerPlay vectorless estimate** (not a measurement): 253.5 mW @25 MHz (dyn 83.6 / static 103.3 / I/O 66.6), 327.6 mW @50 MHz, NPU v2.0 265.6 mW @25 MHz. Board measurement kit (INA226 + `tools/energy`) ready, not yet run | `docs/ENERGY_METHOD.md` |
+| Low power (WFI + PMU) | **Works in simulation** (Dec 2026): WFI clock-gates the drained core (FPGA: pipeline clock enable; `NRV_ASIC`: ICG), precise wake-up (mepc = wfi+4); PMU at 0x8000_5000 with block clock enables, sleep/active counters, ENERGY_LEVEL/POLICY | `sdk/examples/pmu_wfi_selftest` (also on the `NRV_ASIC` build) |
+| Always-on vibration (flagship app) | **Works in full-SoC simulation**: ADXL345 over soft I2C -> CWRU 1-D CNN; bit-plane cascade EXIT / ESCALATE / ACCEPT_CHEAP / SKIP driven by PMU.ENERGY_LEVEL, bit-exact vs golden; NPU v2.1 BP backend | `sdk/examples/always_on_vibration` |
 | Area | Yosys generic-cell counts only (not Cyclone LEs) | `docs/AREA_REPORT.md` |
 | Previously claimed 25.6 GOPS, 94.2% MAC utilisation, 657.9x / 95.1x speed-ups, <420 mW | **Withdrawn** - they described a 16x16 design that was never built or measured | `IEEE_Case_Study_DRAFT_Edge_AI_Quantized_GEMM.md` |
 

@@ -1,0 +1,341 @@
+% P1 - AICAS 2027 draft (4 pages, IEEE conference format). Deadline 13 Apr 2027.
+% Every number below is copied from a results file in the NeuralRV repository; the file is named
+% in the comment next to it. Evidence tags (see Table I) must stay attached to every number.
+% Build: pdflatex main && bibtex main && pdflatex main && pdflatex main
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{url}
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+% evidence tags
+\newcommand{\tPL}{\textsuperscript{PL}}   % post-layout (post-route SPEF) + VCD, unit delay
+\newcommand{\tGR}{\textsuperscript{GR}}   % post-global-route, placement-estimated RC + VCD
+\newcommand{\tGL}{\textsuperscript{GL}}   % gate-level toggle count (generic cells)
+\newcommand{\tMD}{\textsuperscript{MD}}   % RTL activity x 45 nm per-op model
+\newcommand{\tQM}{\textsuperscript{QM}}   % Quartus fitter / STA (tool-measured)
+\newcommand{\tQV}{\textsuperscript{QV}}   % Quartus PowerPlay vectorless estimate
+\newcommand{\tSI}{\textsuperscript{SIM}}  % cycle-accurate RTL simulation
+\newcommand{\tDV}{\textsuperscript{DER}}  % derived arithmetic on tagged numbers
+
+\begin{document}
+
+\title{Where Precision Scaling and Zero Gating Stop Paying on a 4$\times$4 INT8 Edge NPU:
+Post-Layout and FPGA Evidence on Real Bearing-Fault Layers}
+
+\author{\IEEEauthorblockN{Anonymous Author(s)}
+\IEEEauthorblockA{\textit{Affiliation withheld for review}}}
+
+\maketitle
+
+\begin{abstract}
+Precision-scalable MAC arrays and zero gating are usually evaluated on large arrays and ideal,
+fully utilised workloads. We ask whether they still pay on a \emph{tiny} 4$\times$4 INT8
+weight-stationary array of the kind found in open RISC-V microcontroller SoCs, running the layers of a
+real 1-D bearing-fault CNN (CWRU). The same RTL is taken through an open SKY130 flow (post-layout,
+VCD-annotated power) and through Quartus on a Cyclone~IV FPGA. Three results stand out. (i)~W4A8 costs
+8.96\,pJ/MAC against 13.54\,pJ/MAC for an INT8-only baseline (0.66$\times$), but the same
+precision-scalable core costs $+$24\% per MAC when it runs W8A8, so precision scaling only pays when at
+least 42\% of the MACs run at 4~bits (72\% if only energy above idle is counted). On clean and
+noisy CWRU data a QAT INT4 model meets that bar (0.66$\times$ of the baseline per inference); on
+low-SNR data at full INT8 accuracy it does not ($+$24\%). (ii)~Zero-skip with operand isolation
+saves only 1--6\% post-layout, because a dense INT8 array already gets most of the benefit of
+zero activations for free. (iii)~Removing structural overhead (reset-less datapath flops, ICGs on
+idle blocks) halves idle power and lowers the precision break-even to about 12\%, and these
+fixed-cost items matter more at this scale than the MAC datapath. Every number carries its evidence
+level; no board or silicon energy is claimed.
+\end{abstract}
+
+\begin{IEEEkeywords}
+precision-scalable MAC, zero gating, operand isolation, tinyML, RISC-V, SKY130, FPGA, energy per MAC
+\end{IEEEkeywords}
+
+% ---------------------------------------------------------------------------------------------
+\section{Introduction}
+Sub-word-parallel (precision-scalable) MAC arrays and zero gating are standard tools for energy
+reduction in DNN accelerators~\cite{eyeriss,camus2019,ibrahim2021psma}. Their published benefits are,
+however, measured either on large arrays or under an \emph{ideal workload} that guarantees full
+utilisation; Ibrahim \emph{et~al.} explicitly leave real workloads to future
+work~\cite{ibrahim2021psma}, and TinyVers scales precision only on a synthetic
+layer~\cite{tinyvers}. Recent work narrows the space further: MaskPE clock-gates zero-weight PEs in
+systolic arrays (12.5--14.4\% at 50\% sparsity)~\cite{maskpe}, and FPGA studies report large
+vectorless savings~\cite{gohel2026} or single-MAC SAIF results~\cite{badar2026}. A 2026 benchmark of
+ten sub-watt devices concludes that memory traffic, not MAC count, drives energy~\cite{bonazzi2026memwall}.
+
+This paper reports where these techniques \emph{stop paying} on the smallest useful array: a
+4$\times$4 INT8 weight-stationary vector--matrix unit (VMM) with an optional W4A8 mode that packs two
+4-bit weights per lane, a bit-plane (W\,=\,16\,hi\,+\,lo) mode, activation zero-skip with operand
+isolation, and per-row clock gating. Contributions:
+\begin{itemize}
+\item Post-layout (SKY130, VCD-annotated) energy per MAC of the INT8-only and the precision-scalable
+      core from the \emph{same} RTL, across modes and activation sparsity (Sec.~\ref{sec:pl}).
+\item A break-even rule for precision scaling: the minimum fraction of MACs that must run at 4~bits
+      for a scalable core to beat a fixed-INT8 core, and its evaluation on real CWRU layers
+      (Sec.~\ref{sec:cwru}).
+\item A measured negative result for zero gating at this scale, and the FPGA (Quartus) cost of the
+      same feature set (Sec.~\ref{sec:zg}, \ref{sec:fpga}).
+\end{itemize}
+
+% ---------------------------------------------------------------------------------------------
+\section{Design and Evidence Levels}
+\subsection{The 4$\times$4 VMM}
+The core (\texttt{rtl/npu\_v2}) has $N{=}4$ rows of 4 INT8 lanes and INT32 accumulators. In W8A8 each
+lane multiplies an 8-bit weight by an 8-bit activation; the multiplier is built from two
+4$\times$8 halves whose sums are recombined as $(\Sigma P_{hi}\ll4)+\Sigma P_{lo}$. W4A8 reuses the two
+halves for two output channels (32 4-bit MACs per cycle). Zero-skip derives a per-lane enable from the
+activation chunk and freezes \emph{both} multiplier operands (a gate-level study showed that isolating
+only the activation did not stop the multipliers toggling, because weights stream every tile).
+Rows are clock-gated as a whole under \texttt{NRV\_ASIC}. Two RTL generations are evaluated:
+\textbf{v2.0} (all flops with asynchronous reset) and \textbf{v2.1} (pipelined recombination,
+reset-less datapath flops, ICGs on control, requantiser and confidence unit).
+
+\subsection{Evidence levels}
+Table~\ref{tab:levels} defines the tag carried by every number. The SKY130 slice (core, multi-cycle
+requantiser, confidence unit and an on-chip BENCH stimulus generator) fits a Tiny Tapeout 8$\times$2
+tile~\cite{tinytapeout} and was hardened with LibreLane~\cite{librelane}. Power is OpenSTA
+\texttt{report\_power} at tt/1.8\,V/50\,MHz with VCD activity from a \emph{unit-delay} gate-level run of
+2\,000 back-to-back BENCH chunks; glitch power is therefore not included. Vectorless power ranked the
+baseline and adaptive cores in the wrong order (adaptive 27\% \emph{lower}, VCD: 26\% \emph{higher})
+and is not used for any ASIC claim.
+
+\begin{table}[t]
+\centering
+\caption{Evidence levels used in this paper}
+\label{tab:levels}
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Tag & Meaning \\
+\midrule
+PL  & SKY130 post-route (SPEF) + unit-delay VCD power, v2.0 RTL \\
+GR  & SKY130 post-global-route, placement-estimated RC + VCD, v2.1 \\
+GL  & gate-level net toggles, generic cells (no clock tree) \\
+MD  & RTL-counter activity $\times$ 45\,nm per-op table~\cite{horowitz2014} \\
+SIM & cycle-accurate RTL simulation (Verilator/Icarus) \\
+QM  & Quartus 24.1 fitter/STA result (area, Fmax) \\
+QV  & Quartus PowerPlay \emph{vectorless} power estimate \\
+DER & arithmetic on the tagged numbers above \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------------------------------------
+\section{Post-Layout Energy per MAC}\label{sec:pl}
+Table~\ref{tab:pl} lists the whole-tile energy per MAC (chip) and above the idle power. One MAC is one
+weight$\times$activation product of the layer; a 4-bit-plane MAC counts as one MAC of its weight.
+
+\begin{table}[t]
+\centering
+\caption{SKY130 energy per MAC, 50\,MHz, tt, 1.8\,V (pJ/MAC chip / above idle).
+Source: \texttt{asic/README.md} \S5, \S H5.}
+\label{tab:pl}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Workload, act.\ sparsity & v2.0 base\tPL & v2.0 adapt.\tPL & v2.1 adapt.\tGR \\
+\midrule
+idle power (mW)          & 4.49 & 4.07 & 2.03 \\
+W8A8, 0\%                & 13.54 / 7.92 & 16.85 / 11.75 & 14.32 / 11.78 \\
+W8A8, 50\%               & 11.80 / 6.18 & 14.86 / 9.77  & 12.54 / 9.99 \\
+W8A8, 80\%               & 9.17 / 3.54  & 12.27 / 7.18  & 10.32 / 7.77 \\
+W8A8, zero-skip off, 0\% & --           & 17.01 / 11.92 & 14.41 / 11.86 \\
+W8A8, zero-skip off, 50\%& --           & 15.75 / --    & -- \\
+W4A8, 0\%                & --           & 8.96 / 6.41   & 7.59 / 6.31 \\
+W4A8, 50\%               & --           & 7.87 / 5.33   & 6.60 / 5.33 \\
+W4A8, 80\%               & --           & 6.33 / 3.78   & 5.31 / 4.04 \\
+bit-plane hi pass, 0\%   & --           & --            & 7.40 / 6.13 \\
+W8A8 half width, 0\%     & --           & 23.56 / 13.37 & 17.80 / 12.70 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Precision scaling.} W4A8 on the adaptive v2.0 core costs 0.66$\times$ the INT8-only baseline
+per MAC (8.96 vs 13.54\tPL). The same core in W8A8 costs $+$24\% (16.85\tPL): 417 extra flip-flops
+(operand-isolation registers, second accumulator bank, counters), $+$65\% clock power and a longer route
+at 85\% utilisation. Post-layout std-cell area is 236\,644 vs 195\,809\,\textmu m$^2$ ($+$20.9\%\tPL).
+Half-width operation is \emph{worse} per MAC (23.56\tPL) because the clock tree, wrapper and
+requantiser are fixed costs.
+
+\textbf{Break-even rule.} Let $f$ be the fraction of MACs executed in W4A8. A precision-scalable core
+beats a fixed-INT8 core iff
+\begin{equation}
+f > f^\ast = \frac{E_{8}^{\mathrm{scal}} - E_{8}^{\mathrm{base}}}{E_{8}^{\mathrm{scal}} - E_{4}^{\mathrm{scal}}}.
+\label{eq:fstar}
+\end{equation}
+Table~\ref{tab:fstar} evaluates (\ref{eq:fstar}). For v2.0 at chip level $f^\ast{=}0.42$--$0.52$; above
+idle (i.e., if the clock tree could be gated away completely) it rises to 0.72, and at 80\% sparsity the
+scalable core never wins because the baseline's dense datapath already benefits from the zeros. v2.1 removes most of
+the fixed overhead (idle power $-$50\%), which lowers $f^\ast$ to 0.12--0.23 at chip level, while the
+above-idle value is unchanged (0.71 at 0\%): the remaining W8A8 penalty is structural and sits in the
+dynamic datapath energy (11.78 vs 7.92\,pJ/MAC above idle).
+
+\begin{table}[t]
+\centering
+\caption{Break-even 4-bit MAC fraction $f^\ast$ vs the v2.0 INT8-only baseline\tDV}
+\label{tab:fstar}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+scalable core, basis & 0\% & 50\% & 80\% \\
+\midrule
+v2.0 adaptive\tPL, chip        & 0.42 & 0.44 & 0.52 \\
+v2.0 adaptive\tPL, above idle  & 0.72 & 0.81 & never ($>$1) \\
+v2.1 adaptive\tGR, chip$^{\dagger}$       & 0.12 & 0.13 & 0.23 \\
+v2.1 adaptive\tGR, above idle$^{\dagger}$ & 0.71 & 0.82 & never ($>$1) \\
+\bottomrule
+\multicolumn{4}{@{}l}{\scriptsize $^{\dagger}$mixed basis: v2.1 estimated RC vs v2.0 post-route SPEF;
+v2.1 will rise once routed.}
+\end{tabular}
+\end{table}
+% Derivation (0% chip): (16.85-13.54)/(16.85-8.96)=0.42; 50%: (14.86-11.80)/(14.86-7.87)=0.44;
+% 80%: (12.27-9.17)/(12.27-6.33)=0.52. Above idle: (11.75-7.92)/(11.75-6.41)=0.72;
+% (9.77-6.18)/(9.77-5.33)=0.81; (7.18-3.54)/(7.18-3.78)=1.07 -> >1 (never pays).
+% v2.1 chip: (14.32-13.54)/(14.32-7.59)=0.12; (12.54-11.80)/(12.54-6.60)=0.12; (10.32-9.17)/(10.32-5.31)=0.23.
+% v2.1 above idle: (11.78-7.92)/(11.78-6.31)=0.71; (9.99-6.18)/(9.99-5.33)=0.82; (7.77-3.54)/(7.77-4.04)=1.13 -> never.
+% v2.1 chip 50%: (12.54-11.80)/(12.54-6.60)=0.125 -> 0.13.
+
+% ---------------------------------------------------------------------------------------------
+\section{Zero Gating Is Nearly Free Without Gating}\label{sec:zg}
+\textbf{Post-layout.} On the same adaptive core, zero-skip with operand isolation saves 0.9\% at 0\%
+sparsity, 5.7\% at 50\% and 2.4\% at 80\% versus zero-skip off (Table~\ref{tab:pl}\tPL). The INT8-only
+baseline \emph{without any gating} already drops from 13.54 to 9.17\,pJ/MAC ($-$32\%) at 80\% sparsity:
+with zero point 0, a zero activation zeroes the partial products and their toggles in any design.
+Isolation additionally removes non-zero$\rightarrow$0$\rightarrow$non-zero transitions and multiplier
+glitches; the latter are invisible to a unit-delay simulation, so the real isolation benefit is likely
+somewhat larger \todo{glitch-aware power: SDF-annotated simulation or the OpenROAD glitch
+flow~\cite{antmicroglitch}}.
+
+\textbf{Gate level.} Toggles per MAC (generic cells, no clock tree, \texttt{sim/npu\_v2/RESULTS.md}
+\S3.4\tGL): with zero-skip, the adaptive core reaches 0.84$\times$ the baseline at 80\% sparsity, but
+1.04$\times$ at 50\% and 1.32$\times$ at 0\%.
+
+\textbf{System level.} Only skipping a \emph{whole tile} (no weight SRAM reads) changes the picture: in
+the activity model an exit-layer inference at 80\% sparsity costs 0.59$\times$ of dense W8A8, against
+0.90$\times$ at 50\% where tiles are rarely all-zero\tMD. Weight-SRAM traffic is about half of the
+exit-layer energy in that model, so the lever is \emph{memory accesses avoided}, not MACs gated,
+consistent with~\cite{bonazzi2026memwall}.
+
+% ---------------------------------------------------------------------------------------------
+\section{Real Layers: CWRU Bearing-Fault CNN}\label{sec:cwru}
+The workload is a 1-D CNN (4 conv + GAP + FC, 7.4\,k weights, 487\,744 MACs) trained on CWRU 12\,kHz
+drive-end data~\cite{cwrudata,smith2015cwru}, 10 classes, time-split, 2\,760 test windows; \emph{noisy}
+adds AWGN at SNR\,$\sim$\,U[$-$4,\,8]\,dB and \emph{hard} at U[$-$10,\,$-$2]\,dB. All accuracies are
+from the bit-exact integer golden model that equals the generated C (\texttt{models/flagship\_study}).
+
+\textbf{Spatial utilisation} of the 4$\times$4 array is not the problem for 1-D convolutions: mapping
+the layers (16$\times$15, 16$\times$80, 32$\times$80, 32$\times$96 im2col matrices and a 10$\times$32
+FC) gives 94--100\% lane utilisation in W8A8 and W4A8 for the convolutions, which hold $>$99.9\% of the
+MACs; only the FC falls to 83\% (W8A8) / 63\% (W4A8, 8 channels per pass)\tDV.
+\textbf{Temporal utilisation} is: in the full-SoC simulation of the always-on application, the NPU
+v2.1 is busy for 217\,k of the 3.98\,M cycles of a cheap-pass inference (5.5\%)\tSI, and with the
+legacy NPU only 112 of 4\,368 cycles of a 16$\times$16 GEMV are MAC cycles\tSI. At this scale the
+array energy per MAC is a second-order term of the SoC energy; Table~\ref{tab:pl} applies only to
+the accelerator tile.
+
+\begin{table}[t]
+\centering
+\caption{Accelerator energy per inference on CWRU (base model), static operating points.
+SKY130 per-MAC energies\tPL{} $\times$ real layer MACs\tDV.}
+\label{tab:cwru}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+configuration (core) & $f$ & noisy & hard & \textmu J & vs base \\
+\midrule
+INT8 (INT8-only core)        & 0    & 99.31\% & 86.30\% & 6.60 & 1.00$\times$ \\
+INT8 (scalable core)         & 0    & 99.31\% & 86.30\% & 8.22 & 1.25$\times$ \\
+mixed, INT4 on L1,L3,L4 (scal.) & 0.54 & 99.35\% & 86.12\% & 6.15 & 0.93$\times$ \\
+INT4, all layers (scal.)     & 1    & 99.35\% & 85.83\% & 4.37 & 0.66$\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+% Sources: models/flagship_study/RESULTS.md, "Architecture base", static operating points
+% (uJ/inf SKY130: 8.22 / 6.15 / 4.37; "Static INT8 on the INT8-only baseline core: 6.60 uJ").
+% f for [1,3,4] = (163840+98304+320)/487744 = 0.538.
+
+Table~\ref{tab:cwru} applies the rule to real layers. On clean and noisy data a QAT INT4 model is as
+accurate as INT8 (99.35 vs 99.31\% noisy), $f{=}1\gg f^\ast$, and the scalable core wins clearly
+(0.66$\times$). On \emph{hard} data, reaching full INT8 accuracy forces $f{=}0$ and the scalable core
+\emph{loses} 25\%; the tuned per-layer mix that gives up 0.18\,pp reaches $f{=}0.54$, just above
+$f^\ast{=}0.42$, for a 7\% gain. Fig.~\ref{fig:pareto} shows the full accuracy/energy picture for the
+noisy split. The differences on \emph{hard} (n\,=\,2\,760, standard error $\approx$0.65\,pp) are within
+statistical noise for one training seed.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/pareto_base_noisy_sky130.png}
+\caption{Accuracy vs accelerator energy per inference on noisy CWRU (base model, SKY130 per-MAC
+estimate\tPL, one seed). Source: \texttt{models/flagship\_study}.}
+\label{fig:pareto}
+\end{figure}
+
+% ---------------------------------------------------------------------------------------------
+\section{FPGA Cost of the Same Features}\label{sec:fpga}
+Table~\ref{tab:fpga} shows the full SoC (5-stage RV32IM, caches, AXI4, peripherals) on a Cyclone~IV
+EP4CE115 with the legacy 4$\times$4 NPU and with the precision-scalable NPU v2.0 in its place.
+The scalable NPU adds 4\,846 LEs, 6 M9K and 16 9-bit multipliers and lowers Fmax by 19\%; the
+v2.0 recombination path is the limiter, which v2.1 pipelines (logic depth 64$\rightarrow$34 gate
+levels, \tGL). The vectorless core-dynamic increment is 11.68\,mW at 25\,MHz\tQV; vectorless
+FPGA numbers cannot rank mode energies and are shown only for completeness.
+\todo{Quartus compile of v2.1 (PIPE\_RECOMB=1) at 25 and 50\,MHz, run 5+ in docs/QUARTUS\_RESULTS.md}
+\todo{Board energy above idle, W8A8 vs W4A8 vs zero-skip on/off, INA226 per docs/ENERGY\_METHOD.md level~2}
+
+\begin{table}[t]
+\centering
+\caption{Cyclone IV E (DE2-115), Quartus 24.1, slow 85\,\textdegree C. Source: \texttt{docs/QUARTUS\_RESULTS.md}}
+\label{tab:fpga}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+SoC build @25\,MHz & LEs\tQM & M9K\tQM & mult.\tQM & Fmax\tQM & P$_{\mathrm{tot}}$\tQV \\
+\midrule
+legacy 4$\times$4 NPU & 15\,186 & 115 & 24 & 52.37\,MHz & 253.5\,mW \\
+NPU v2.0 (scalable)   & 20\,032 & 121 & 40 & 42.64\,MHz & 265.6\,mW \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/layout_sky130_adaptive_v20.png}
+\caption{SKY130 layout of the v2.0 adaptive slice (Tiny Tapeout 8$\times$2 tile,
+1378$\times$226\,\textmu m, 84.9\% utilisation).}
+\label{fig:layout}
+\end{figure}
+
+% ---------------------------------------------------------------------------------------------
+\section{Discussion and Limitations}
+At 4$\times$4 scale three fixed costs dominate the per-MAC picture: the clock tree and reset
+flops (v2.1 halves idle power by removing them from the datapath), the extra state that
+precision scaling needs (an operand-isolation register and a second accumulator bank per lane), and
+the memory/data-movement system around the array. The practical rule is therefore
+\emph{(i)} adopt W4A8 only if the model can run at least $f^\ast$ of its MACs at 4~bits for the
+target accuracy, measured on the deployment data, not on clean data; \emph{(ii)} spend gating effort
+on fixed costs and on skipping memory accesses, not on per-lane operand isolation.
+
+Limitations: no board or silicon energy; unit-delay power (no glitches); v2.1 numbers are
+post-global-route with estimated RC; one training seed; per-layer activation sparsity of the CWRU
+layers was not yet measured, so Table~\ref{tab:cwru} uses the 0\%-sparsity per-MAC energies.
+\todo{per-layer post-ReLU zero fraction of the CWRU layers; re-weight Table~\ref{tab:cwru} with it}
+\todo{N=8 hardening for the array-size axis of the break-even map}
+\todo{v2.1 full OpenLane/TT run to sign-off (post-route SPEF), then replace all GR numbers}
+\todo{3 training seeds for Table~\ref{tab:cwru}}
+
+\section{Conclusion}
+On a 4$\times$4 INT8 array, precision scaling pays only when a large share of MACs can run at 4~bits
+($f^\ast\approx0.42$ post-layout for our first design, $\approx0.12$ after removing fixed overhead),
+which real CWRU data satisfies on clean and noisy inputs but not on low-SNR inputs at full accuracy;
+operand-isolation zero gating returns only 1--6\%. The RTL, flow scripts and raw power reports are
+open~\cite{neuralrv}.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+\end{document}

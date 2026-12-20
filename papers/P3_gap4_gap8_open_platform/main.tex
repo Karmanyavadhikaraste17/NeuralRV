@@ -1,0 +1,255 @@
+% P3 - open platform + coupling study (Gaps 4 + 8). Target: tinyML Research Symposium or CARRV
+% (dates unverified); VLSID 2028 (~Aug 2027, unverified) as an alternative. Draft in IEEEtran
+% conference format; re-format to the venue template (CARRV/tinyML use their own) at submission.
+% Every number is from litex/RESULTS_v2.md (cycle-accurate Verilator simulation) unless noted.
+% Build: pdflatex main && bibtex main && pdflatex main && pdflatex main
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{url}
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+\newcommand{\tSI}{\textsuperscript{SIM}}
+\newcommand{\tQM}{\textsuperscript{QM}}
+\newcommand{\tYE}{\textsuperscript{YE}}
+
+\begin{document}
+
+\title{Tight or Loose? One INT8 NPU, Two Couplings, and an Open RISC-V Platform for Measuring
+Whole-Model TinyML Inference}
+
+\author{\IEEEauthorblockN{Anonymous Author(s)}
+\IEEEauthorblockA{\textit{Affiliation withheld for review}}}
+
+\maketitle
+
+\begin{abstract}
+Should a small INT8 accelerator in a RISC-V microcontroller be a custom-instruction unit inside the
+pipeline (tight) or a memory-mapped bus peripheral with local memory (loose)? We attach the
+\emph{same} open NPU RTL through both ports at once to a VexRiscv/LiteX SoC. We then run every
+accelerated layer of three tinyML models and whole CWRU bearing-fault models through seven backends,
+cycle-accurately and bit-exactly (115/115 layer results, 21/21 whole-model results). The deciding variable is
+\emph{weight re-use}, not layer size: single-use matrices under about 4\,K weights favour tight
+coupling by 1.5--4$\times$, re-used convolution weights that fit local memory favour loose coupling by
+1.8--2.2$\times$, and loose coupling never wins without weight residency or DMA. A per-layer rule
+captures this and comes within 3\% of a per-layer oracle on the CNNs. End to end, however, the best
+coupling speeds up a whole CWRU model by only 1.9--2.3$\times$. The same CPU-side im2col and
+requantisation remain in every variant and cap any accelerator at about 3.3$\times$. The platform
+(RTL, compiler, SDK, scripts) is open and reproducible with one command per table; energy and board
+measurements are the open items.
+\end{abstract}
+
+\begin{IEEEkeywords}
+RISC-V, custom function unit, accelerator coupling, LiteX, VexRiscv, tinyML, INT8, reproducibility
+\end{IEEEkeywords}
+
+\section{Introduction}
+Accelerator coupling has been analysed for high-performance SoCs~\cite{cota2015} and compared on
+RISC-V for cryptography (MMIO vs CV-X-IF coprocessor vs instructions, without
+energy)~\cite{dolmeta2025}. TinyML frameworks pick one style: CFU Playground is
+tight-only~\cite{cfuplayground}, a DS-conv CFU reports speed-up without a bus
+comparison~\cite{yildirim2025}, and stream coprocessors are instruction-coupled
+only~\cite{trets2026}; SNAX argues for loose control with tight data~\cite{snax}. Measured
+benchmarks of sub-watt devices exist only for closed commercial parts~\cite{bonazzi2026memwall},
+and MLPerf Tiny has no open RISC-V hardware entry~\cite{mlperftiny,mlperftiny14}.
+Open FPGA entries use fixed-function dataflow accelerators~\cite{borras2022}.
+
+Contributions: (1)~an open VexRiscv/LiteX SoC that exposes one INT8 NPU design through a CFU
+\emph{and} a bus port, plus a DMA; (2)~a per-layer coupling study on real model layers with a
+measured crossover rule; (3)~whole-model results on real CWRU data that expose the Amdahl limit of
+CPU-side im2col/requantisation; (4)~a reproducible stack (ONNX$\rightarrow$INT8 compiler with a
+bit-exact golden model, C SDK, Arduino core) and an honest list of what is not yet measured.
+
+\section{Platform}
+\textbf{SoC.} LiteX (commit \texttt{0795032})~\cite{litex}, VexRiscv \texttt{full+cfu} (RV32IM,
+4\,KiB I\$ and D\$)~\cite{vexriscv}, 512\,KiB on-chip RAM, 32-bit Wishbone. All results are
+cycle-accurate Verilator simulations of the generated Verilog\tSI.
+
+\textbf{One NPU, two ports.} The NPU is \texttt{npu\_v2} (v2.1): INT8 MAC4 lanes, a TFLite-exact
+requantiser, a confidence unit, and W4A8 and bit-plane modes. \emph{Tight:} the CFU
+(\texttt{nrv\_vmm\_cfu}) does 4 INT8 MACs per custom-0 instruction and has a 1\,KB weight buffer
+(WBUF). \emph{Loose:} \texttt{nrv\_vmm\_axil} ($N{=}4$ rows$\times$4 lanes, 4\,KB WMEM, 1\,KB XMEM)
+sits behind a Wishbone-to-AXI-Lite bridge, with a LiteX memory-to-memory DMA. Both instances are built
+from the same RTL library and arithmetic; they are two instances, not one shared array.
+
+\textbf{Software.} \texttt{nrvc} compiles ONNX to INT8 C (TFLite-exact requantisation) and comes with
+a bit-exact NumPy golden model. Every FC and im2col convolution goes through one replaceable hook,
+\texttt{nrv\_backend\_matvec\_s8} (and \texttt{\_bp} for bit-plane weights). Backends are
+\texttt{SW} (portable C), \texttt{TIGHT}, \texttt{TIGHT\_BUF} (weights resident in WBUF),
+\texttt{LOOSE\_PIO} (CPU stores weights on every call), \texttt{LOOSE\_RES} (weights resident in
+WMEM), \texttt{LOOSE\_DMA} (resident, uploaded by DMA from a compiler-emitted tile layout), and
+\texttt{HYBRID} (per-call policy). Weight caches are invalidated before each measured run.
+
+\section{Per-Layer Results}
+\begin{table}[t]
+\centering
+\caption{Cycles per layer (all calls), best tight vs best loose, and the per-layer winner\tSI.
+Source: \texttt{litex/RESULTS\_v2.md} Tables 1--2.}
+\label{tab:layers}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}lrrrrl@{}}
+\toprule
+layer (rows$\times$cols$\times$calls) & SW & best tight & best loose & L/T & winner \\
+\midrule
+DHT FC 16$\times$16$\times$1     & 2\,885 & 809 & 1\,483 & 1.83 & TIGHT \\
+VIB FC 4$\times$32$\times$1      & 1\,437 & 353 & 998 & 2.83 & TIGHT \\
+KWS FC 12$\times$64$\times$1     & 7\,925 & 1\,497 & 2\,244 & 1.50 & TIGHT \\
+VIB conv 16$\times$15$\times$256 & 688\,260 & 224\,259 & 257\,722 & 1.15 & T\_BUF \\
+VIB conv 16$\times$80$\times$128 & 1\,698\,848 & 319\,552 & 179\,197 & 0.56 & L\_DMA \\
+VIB conv 32$\times$96$\times$32  & 1\,033\,716 & 187\,924 & 86\,228 & 0.46 & L\_DMA \\
+KWS conv 64$\times$64$\times$125 & 5\,481\,802 & 1\,061\,025 & 476\,822 & 0.45 & L\_DMA \\
+GEMV 256$\times$256$\times$1     & 860\,906 & 186\,829 & 112\,115 & 0.60 & L\_DMA \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:layers} and Fig.~\ref{fig:cross} show the pattern.
+(1)~\emph{Weight re-use decides.} A matrix used once and holding fewer than about 4\,K weights
+favours tight coupling by 1.5--4$\times$: the $\approx$11 bus transactions plus polling per 4 output rows
+cannot be amortised. Re-used convolution weights (32--256 calls) that fit WMEM favour loose coupling by
+1.8--2.2$\times$. Each VMM tile then costs \texttt{rows}$+$3 cycles with no CPU instruction per MAC, and the
+CPU retires 2.2--2.9$\times$ fewer instructions than with the CFU.
+(2)~\emph{Loose needs residency.} \texttt{LOOSE\_PIO} never wins; it runs at 0.2--0.75$\times$ the
+speed of \texttt{TIGHT}, because moving the weights costs more than computing with them.
+(3)~\emph{Large single-use matrices flip to loose with DMA}: at 256$\times$256 (16$\times$ the D\$) the CFU
+stalls on D\$ refills, while the DMA streams weights at bus rate.
+(4)~\emph{Ragged shapes favour the CFU buffer}: the 16$\times$15 first conv (unaligned rows) makes the
+streaming CFU slower than software (0.66$\times$), while \texttt{TIGHT\_BUF} packs once and gives
+3.07$\times$.
+
+\textbf{Crossover rule.} Re-used and $\mathit{rows}\cdot\lceil \mathit{cols}/4\rceil\le256$ words
+$\rightarrow$ \texttt{TIGHT\_BUF}; re-used, fits 4\,KB and $\mathit{cols}\ge32$ $\rightarrow$
+\texttt{LOOSE\_DMA}; single use and $\mathit{rows}\cdot\mathit{cols}\ge16$\,K $\rightarrow$
+\texttt{LOOSE\_DMA}; otherwise \texttt{TIGHT}. The hybrid backend implements this rule. It is
+1.59$\times$ faster than all-tight on the vibration CNN and 2.16$\times$ on KWS, within 3\% and 1\% of the
+per-layer oracle (Table~\ref{tab:models}). On the 288-MAC DHT MLP it loses to all-tight (1\,720 vs
+1\,016 cycles) because of a fixed dispatch cost; tiny models should bind a backend at compile time.
+
+\begin{table}[t]
+\centering
+\caption{Per-model totals over the accelerated layers (cycles, speed-up vs SW)\tSI}
+\label{tab:models}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+model & SW & all tight & all loose & hybrid \\
+\midrule
+DHT MLP       & 3\,376 & 1\,016 (3.32$\times$) & 2\,337 (1.44$\times$) & 1\,720 (1.96$\times$) \\
+Vibration CNN & 5.11\,M & 1.05\,M (4.86$\times$) & 676\,k (7.56$\times$) & 661\,k (7.73$\times$) \\
+KWS DS-CNN    & 25.3\,M & 5.02\,M (5.04$\times$) & 2.30\,M (11.02$\times$) & 2.32\,M (10.90$\times$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figs/coupling_crossover.png}
+\caption{Left: speed-up vs software for the best tight, best loose and hybrid backend per layer.
+Right: tight/loose cycle ratio against weights per call; re-used (conv) matrices sit above 1
+(loose wins), single-use ones below\tSI.}
+\label{fig:cross}
+\end{figure*}
+
+\section{Whole CWRU Models and the Amdahl Cap}
+Table~\ref{tab:cwru} runs the unmodified compiler output for the small CWRU models (W8A8,
+packed INT4, bit-plane cascade) end to end~\cite{smith2015cwru}. The int8 logits of three real test
+windows are bit-exact against the host golden model for all 21 runs. \emph{CPU rest} is the im2col,
+requantisation, pooling and argmax code, which is identical for every backend.
+
+\begin{table}[t]
+\centering
+\caption{One whole CWRU inference (\texttt{mcycle}), \texttt{litex/RESULTS\_v2.md} Table 6\tSI}
+\label{tab:cwru}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+model & backend & cycles & $\times$SW & CPU rest & hook share \\
+\midrule
+\multirow{3}{*}{W8A8}    & SW        & 3\,685\,855 & 1.00 & 1\,101\,187 & 70\% \\
+                         & TIGHT\_BUF & 1\,614\,071 & 2.28 & 1\,033\,608 & 36\% \\
+                         & LOOSE\_DMA & 1\,710\,256 & 2.16 & 1\,113\,744 & 35\% \\
+\midrule
+\multirow{3}{*}{INT4}    & SW        & 3\,031\,642 & 1.00 & 1\,155\,313 & 62\% \\
+                         & TIGHT     & 1\,799\,446 & 1.68 & 1\,082\,919 & 40\% \\
+                         & LOOSE\_DMA & 1\,423\,617 & 2.13 & 1\,033\,199 & 27\% \\
+\midrule
+\multirow{2}{*}{BP (exit)} & SW      & 2\,987\,385 & 1.00 & 1\,119\,078 & 63\% \\
+                         & TIGHT\_BUF & 1\,554\,172 & 1.92 & 1\,098\,440 & 29\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Amdahl cap.} With software kernels the hook is 62--70\% of an inference; with the best
+coupling it is 27--36\%. About 1.0--1.2\,M cycles of CPU-side work remain in every variant, so the
+end-to-end gain is 1.9--2.3$\times$, although the same layers reach 3--12$\times$ in isolation. Even
+an infinitely fast NPU would stop at $3.69\,\mathrm{M}/1.10\,\mathrm{M}\approx3.3\times$ on the W8A8
+model. For this class of SoC, the next speed-up must come from moving im2col and requantisation into
+the accelerator (XMEM streaming plus the existing requantiser) rather than from better coupling.
+Fig.~\ref{fig:cwru} shows the split.
+
+\textbf{Precision changes the winner.} For packed INT4 weights the CFU has no nibble weight buffer,
+so it streams from the D\$ on every call, while the VMM keeps both planes resident. Loose coupling
+therefore wins every re-used INT4 matrix, by 1.4--2.2$\times$. The shape rule above, written for INT8,
+picks the wrong port here. The one-line fix (re-used and fits WMEM $\rightarrow$ loose) is not yet
+applied.
+
+\textbf{Hybrid dispatch cost.} For the same kernel on the same layer, hybrid builds are about
+250--310 cycles per call slower than single-backend builds, even when the decision is bound once per
+matrix. We suspect I-cache conflicts in the 4\,KiB I\$, but this is unverified. As a result the
+whole-model hybrid (1.74\,M) is no better than the best single coupling (1.61\,M).
+\todo{VexRiscv I\$ miss counter, or kernels pinned to one aligned section}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figs/cwru_models.png}
+\caption{Whole CWRU inference per backend: CPU-side work (grey) vs time in the matvec hook\tSI.}
+\label{fig:cwru}
+\end{figure*}
+
+\section{Resources and the Own-Core Baseline}
+For comparison, the student-built own-core SoC (5-stage RV32IM, AXI4, legacy 4$\times$4 NPU) was
+compiled in Quartus 24.1 for a Cyclone~IV EP4CE115: 15\,186 LEs, 115 M9K, 24 multipliers, 52.4\,MHz
+(slow 85\,\textdegree C)\tQM; with NPU v2.0, 20\,032 LEs and 42.6\,MHz\tQM. Its legacy MMIO NPU is
+\emph{slower} than the CPU on a 16$\times$16 GEMV (4\,368 vs 3\,174 cycles; only 112 cycles are MACs)\tSI,
+which is the data-movement problem in its simplest form. The LiteX SoC with both NPU ports has only
+yosys estimates so far (Artix-7: 14\,180 LUT6, 52 DSP, 24.5 BRAM36\tYE). The Cyclone~IV yosys
+estimate (55\,k LUT4) maps multipliers and the CFU buffer into logic and is not comparable to
+Quartus LEs.
+\todo{Quartus fit of the LiteX SoC (boards/de2\_115\_nrv.py) and Vivado fit on Arty A7: LEs/LUTs, M9K/BRAM, DSP, Fmax}
+
+\section{Reproducibility}
+Every table regenerates with one command: \texttt{python3 run\_coupling.py \&\& python3
+make\_coupling\_report.py coupling\_results.csv} (about 25\,min) and \texttt{python3 run\_cwru.py}
+(about 15\,min), both in \texttt{litex/sim}. The same unmodified SDK examples run on the own-core SoC and on
+LiteX (\texttt{make TARGET=litex APP=examples/<app>}), and an Arduino core compiles for both.
+The compiler regression (200\,000 requantisation cases, five op-coverage models, bit-plane cascade
+policies) runs with \texttt{python compiler/tests/run\_all.py}~\cite{neuralrv}.
+
+\section{Limitations and Next Measurements}
+This is a cycle study. \textbf{Energy is not measured}: the loose path retires 2.2--4$\times$ fewer
+instructions than the tight path on heavy layers, so the CPU could sleep (WFI on the VMM interrupt) while the VMM runs, but
+that win is unproven. The memory system is on-chip RAM with a 1-cycle acknowledge, the best case for
+loose coupling; on the DE2-115 the program runs from SDRAM. The DMA tile layout is prepared offline.
+\todo{board run of \texttt{coupling\_bench} on DE2-115/Arty (prints the same RES lines)}
+\todo{energy above idle per inference with the INA226 kit, CPU sleeping in WFI during loose jobs}
+\todo{SDRAM (LiteDRAM) memory system}
+\todo{MLPerf Tiny KWS/AD/IC reference models in INT8 through all backends}
+\todo{native BP job (CTRL.BP, ACCRAM reuse) and CFU MAC4\_BPHI in the \_bp backends}
+\todo{optional: CV-X-IF variant on X-HEEP to cross-check against~\cite{dolmeta2025}}
+
+\section{Conclusion}
+For one bit-identical INT8 datapath, weight re-use decides between tight and loose coupling, and a
+four-line rule captures the per-layer choice. On whole real models the coupling matters less than the
+CPU work around the accelerator, which caps the gain at about 3.3$\times$. The open platform makes
+both observations reproducible; board energy is the next step.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+\end{document}

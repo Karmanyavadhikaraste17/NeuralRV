@@ -31,6 +31,7 @@ Dual 5-stage RV32IM_Zicsr SoC with 4x4 INT8 systolic NPU and AXI DMA (DE2-115 / 
 | TIMER | `0x80002000` | timer.v, axi4_timer_slave.v | RISC-V style 64-bit mtime (+1 every clk) and mtimecmp. IRQ (MTIP) = mtime >= mtimecmp (level). Offsets 0x100/0x104 hold the external-interrupt aggregator (PLIC-lite) that drives MEIP. |
 | NPU | `0x80003000` | axi4_npu_slave.v (rewritten Dec 2026), npu_systolic_array.v, npu_local_ram.v (4x4, INT8 in, INT32 acc) | 4x4 INT8 matrix-vector engine with two operand buffers (A @ +0x000, B @ +0x400). y[r] = act(sum_c W[r][c]*x[c] + (EN_BIAS ? bias[r] : 0)). Completion pulse is latched in TIMER.IRQ_PENDING.NPU and can raise MEIP (enable TIMER.IRQ_ENABLE.NPU); or poll STATUS.BUSY. |
 | SEG7 | `0x80004000` | seg7_driver.v, axi4_seg7_slave.v | 8-digit 7-segment driver (DE2-115 HEX0..HEX7, active-low outputs generated in RTL). |
+| PMU | `0x80005000` | axi4_pmu_slave.v, nrv_clk_gate.v, cpu_core_pipeline.v (WFI), soc_top_pipeline.v | Power-management unit (Dec 2026): per-block clock enables (NPU, DMA, SEG7, CPU1 halt), CPU0 sleep/active cycle counters for duty-cycle accounting, firmware-fed ENERGY_LEVEL/POLICY. FPGA build: block gates only affect accounting (CPU1 halt is a real pipeline clock enable); `NRV_ASIC: ICG cells. A bus access to a gated block auto-wakes it for 16 cycles. |
 | DMA | `0x80006000` | axi4_dma.v (register port connected Dec 2026) | AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows). Also startable with the custom-0 npu.start instruction. DONE & IRQ_EN drives the cores' npu_irq input (used by npu.wait), not the CSR file. |
 | L2STUB | `0x90000000` | l2_cache_mesi.v | Stub slave (placeholder) (reads return 0xDEADBEEF). |
 | USB | `0x60000000` | usb_controller.v | USB host controller stub (reads return 0xDEADBEEF). |
@@ -194,6 +195,63 @@ RISC-V style 64-bit mtime (+1 every clk) and mtimecmp. IRQ (MTIP) = mtime >= mti
 |---|---|---|
 | 7:0 | MASK |  |
 
+## PMU (`0x80005000`)
+
+Power-management unit (Dec 2026): per-block clock enables (NPU, DMA, SEG7, CPU1 halt), CPU0 sleep/active cycle counters for duty-cycle accounting, firmware-fed ENERGY_LEVEL/POLICY. FPGA build: block gates only affect accounting (CPU1 halt is a real pipeline clock enable); `NRV_ASIC: ICG cells. A bus access to a gated block auto-wakes it for 16 cycles.
+
+| Offset | Register | Access | Reset | Description |
+|---|---|---|---|---|
+| `+0x000` | ID | RO | `0x504D5531` | Identification 'PMU1' |
+| `+0x004` | CLK_EN | RW | `0x0000000F` | Clock enables (1 = running) |
+| `+0x008` | STATUS | RO | `0x00000F00` | Live status |
+| `+0x00C` | CTRL | RW | `0x00000001` | Counter control |
+| `+0x010` | SLEEP_LO | RO | `0x00000000` | CPU0 cycles in WFI sleep [31:0]; reading it latches SLEEP_HI |
+| `+0x014` | SLEEP_HI | RO | `0x00000000` | CPU0 sleep cycles [63:32] (latched) |
+| `+0x018` | ACTIVE_LO | RO | `0x00000000` | CPU0 cycles not sleeping [31:0]; reading it latches ACTIVE_HI |
+| `+0x01C` | ACTIVE_HI | RO | `0x00000000` | CPU0 active cycles [63:32] (latched) |
+| `+0x020` | WAKEUPS | RO | `0x00000000` | CPU0 sleep->run transitions |
+| `+0x024` | GATED_CYC | RO | `0x00000000` | CPU0 cycles with its core clock enable low (drained part of the sleep) |
+| `+0x028` | ENERGY_LEVEL | RW | `0x00000064` | Energy state written by firmware (convention 0..100 %); read by the cascade policy |
+| `+0x02C` | POLICY | RW | `0x00000A1E` | Cascade thresholds (CONTRACTS.md 5) |
+| `+0x030` | NPU_ON_CYC | RO | `0x00000000` | cycles with the NPU clock enabled |
+| `+0x034` | DMA_ON_CYC | RO | `0x00000000` | cycles with the DMA clock enabled |
+| `+0x038` | SEG7_ON_CYC | RO | `0x00000000` | cycles with the 7-segment clock enabled |
+| `+0x03C` | CPU1_ON_CYC | RO | `0x00000000` | cycles with CPU1's core clock enabled |
+| `+0x040` | MARK | RW | `0x00000000` | Firmware phase marker (no hardware effect) |
+
+**PMU.CLK_EN fields**
+
+| Bits | Field | Description |
+|---|---|---|
+| 0 | NPU | NPU (slot 4) clock |
+| 1 | DMA | DMA clock |
+| 2 | SEG7 | 7-segment clock |
+| 3 | CPU1 | 0 = halt hart 1 (pipeline stall + core clock gate) |
+
+**PMU.STATUS fields**
+
+| Bits | Field | Description |
+|---|---|---|
+| 0 | CPU0_SLEEP | hart 0 in WFI |
+| 1 | CPU1_SLEEP | hart 1 in WFI or halted |
+| 2 | CPU0_GATED | hart 0 core clock enable low |
+| 3 | CPU1_GATED | hart 1 core clock enable low |
+| 11:8 | CLK_ON | effective clock enables NPU/DMA/SEG7/CPU1 (after auto-wake) |
+
+**PMU.CTRL fields**
+
+| Bits | Field | Description |
+|---|---|---|
+| 0 | CNT_EN | counters run |
+| 1 | CLR | write 1: clear all counters (reads 0) |
+
+**PMU.POLICY fields**
+
+| Bits | Field | Description |
+|---|---|---|
+| 7:0 | MIN_LEVEL | escalate only if ENERGY_LEVEL >= MIN_LEVEL |
+| 15:8 | SKIP_LEVEL | skip inference if ENERGY_LEVEL < SKIP_LEVEL |
+
 ## DMA (`0x80006000`)
 
 AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows). Also startable with the custom-0 npu.start instruction. DONE & IRQ_EN drives the cores' npu_irq input (used by npu.wait), not the CSR file.
@@ -265,3 +323,4 @@ AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows)
 - **nrv.dma** - `.insn s 0x0B, 0, rs2=dst, cfg(rs1=src)` - Start the DMA: src=rs1, dst=rs2, cfg=S-type imm12 sign-extended: length=cfg[15:0] (keep <=255), burst=cfg[7:0], [8]=dst FIXED, [9]=src FIXED; IRQ forced on. Same engine as the DMA registers.
 - **nrv.wait** - `.insn s 0x0B, 1, x0, 0(x0)` - Stall in ID until the core's npu_irq input (= DMA DONE & IRQ_EN) is high.
 - **nrv.swap** - `.insn s 0x0B, 2, x0, 0(x0)` - Ping-pong swap pulse (core output npu_swap_pulse; not connected at SoC level).
+- **wfi** - `0x10500073 (standard)` - Wait for interrupt (Dec 2026): stops fetch and clock-gates the drained core until |(mip & mie) != 0 (also with mstatus.MIE = 0). If the interrupt is taken, mepc = WFI + 4. PMU.SLEEP_* count the sleeping cycles.

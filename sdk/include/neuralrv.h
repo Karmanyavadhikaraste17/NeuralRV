@@ -24,5 +24,10 @@
 #include "nrv_npu.h"
 #include "nrv_dma.h"
 #include "nrv_dht11.h"
+#include "nrv_pmu.h"
+#include "nrv_i2c.h"
+#include "nrv_spi_soft.h"
+#include "nrv_ina2xx.h"
+#include "nrv_accel.h"
 
 #endif /* NEURALRV_H */
