@@ -94,7 +94,7 @@ if have iverilog; then
 else add litex_cfu SKIP "iverilog not found" 0; fi
 
 # ---------------------------------------------------------------- 5b litex platform (VexRiscv + npu_v2, litex_sim)
-if python3 -c "import litex" 2>/dev/null && have verilator; then
+if python3 -c "import litex.soc" 2>/dev/null && have verilator; then
   run litex "$LOG/litex.log" bash litex/run_tests.sh
   [ $RC -eq 0 ] && r=PASS || r=FAIL
   add litex $r "$(grep -h 'litex/run_tests.sh:' "$LOG/litex.log" | tail -1 | cut -d'(' -f1)" "$DT"

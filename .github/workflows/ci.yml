@@ -38,6 +38,22 @@ jobs:
       - name: Run regression
         run: ./run_all_tests.sh --quick
 
+      - name: Print failing logs
+        if: failure()
+        run: |
+          for f in build/test_all/*.log; do
+            if grep -qE "^FAIL|FAIL " "$f"; then
+              echo "================ $f ================"
+              grep -nE "^FAIL|FAIL |error:|Error" -C 3 "$f" || true
+              for ref in $(grep -oE '(/|build/|sdk/|[a-zA-Z0-9_./-]+/logs/)[^ )":]+(\.log|\.build|\.energy|\.txt)' "$f" | sort -u); do
+                if [ -f "$ref" ]; then
+                  echo "--- $ref ---"
+                  tail -60 "$ref"
+                fi
+              done
+            fi
+          done
+
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
