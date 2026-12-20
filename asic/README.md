@@ -293,7 +293,7 @@ before submitting.**
 | # | item | status |
 |---|---|---|
 | 1 | repo from `ttsky-verilog-template`; copy `tt_submission/*` (incl. `.github/`) to the repo root | ready (package complete) |
-| 2 | rename the top to a unique `tt_um_<github-user>_neuralrv` in `info.yaml`, `src/tt_um_neuralrv_vmm.v`, `test/tb.v` | **TODO** (needs the GitHub user name) |
+| 2 | rename the top to a unique `tt_um_Karmanyavadhikaraste17_neuralrv` in `info.yaml`, `src/tt_um_neuralrv_vmm.v`, `test/tb.v` | **TODO** (needs the GitHub user name) |
 | 3 | fill `author` (and `discord`) in `info.yaml` | **TODO** |
 | 4 | `info.yaml` tiles / top / sources / pinout / clock | done |
 | 5 | `docs/info.md`: how it works, how to test, pin table | done |

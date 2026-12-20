@@ -5,7 +5,7 @@
 **An open RISC-V edge-AI system-on-chip with a confidence- and energy-adaptive neural accelerator,
 from Verilog to C SDK to a Tiny Tapeout ASIC slice.**
 
-[![CI](https://github.com/<github-user>/NeuralRV/actions/workflows/ci.yml/badge.svg)](https://github.com/<github-user>/NeuralRV/actions/workflows/ci.yml)
+[![CI](https://github.com/Karmanyavadhikaraste17/NeuralRV/actions/workflows/ci.yml/badge.svg)](https://github.com/Karmanyavadhikaraste17/NeuralRV/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![ISA](https://img.shields.io/badge/ISA-RV32IM__Zicsr-informational)
 ![FPGA](https://img.shields.io/badge/FPGA-DE2--115%20(Cyclone%20IV%20E)-orange)
@@ -102,7 +102,7 @@ All seven Quartus runs: [`docs/QUARTUS_RESULTS.md`](docs/QUARTUS_RESULTS.md).
 ### 1. Run the whole test suite (Linux, WSL2 or macOS)
 
 ```bash
-git clone https://github.com/<github-user>/NeuralRV.git && cd NeuralRV
+git clone https://github.com/Karmanyavadhikaraste17/NeuralRV.git && cd NeuralRV
 ./run_all_tests.sh          # about 8 minutes; suites whose tools are missing are skipped
 ```
 

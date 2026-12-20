@@ -9,7 +9,7 @@ authors:
 version: 0.4.0
 date-released: 2026-12-20
 license: Apache-2.0
-repository-code: "https://github.com/<github-user>/NeuralRV"
+repository-code: "https://github.com/Karmanyavadhikaraste17/NeuralRV"
 keywords:
   - RISC-V
   - neural processing unit

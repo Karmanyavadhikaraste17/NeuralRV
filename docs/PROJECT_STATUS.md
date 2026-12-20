@@ -61,7 +61,7 @@ level 2); the LiteX SoC with SDRAM; the v2.1 hardening (GitHub Action) and silic
 |---|---|---|---|
 | 1 | Dec 2026 | Merge v3 on GitHub; Windows checks; Quartus runs 5-7 | **done** |
 | 2 | Dec 2026 | KWS on real data; CWRU 3 seeds; P1 per-layer sparsity | **done** |
-| 3 | Jan 2027 | Push v0.4.0 (this release); set up the Tiny Tapeout repo from the template, rename the top to `tt_um_<github-user>_neuralrv`, GDS action + precheck + GL test green | next |
+| 3 | Jan 2027 | Push v0.4.0 (this release); set up the Tiny Tapeout repo from the template, rename the top to `tt_um_Karmanyavadhikaraste17_neuralrv`, GDS action + precheck + GL test green | next |
 | 4 | Jan 2027 | Board bring-up: `hw_selftest` -> `NRV OK`; verify I2C pins; wire the INA226; first measured energy (idle vs work) | |
 | 5 | Jan-Feb 2027 | KWS: tuned static mixed-precision baseline, McNemar test on the same clips, buffer energy; `export_testvec.py` on the training PC | |
 | 6 | Mar 2027 | Board energy W8A8 vs W4A8 vs zero-skip (P1); advisor review | |
