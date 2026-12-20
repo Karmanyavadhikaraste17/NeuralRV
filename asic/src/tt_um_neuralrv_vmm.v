@@ -346,6 +346,11 @@ module tt_um_neuralrv_vmm (
                          c_exit  ? D_EXIT :
                          (bp_auto && ({16'd0, lvl_used} >= c_min)) ? D_ESC : D_ACC;
     reg  [7:0]  cnt_d_exit, cnt_d_esc, cnt_d_acc, cnt_d_skip;
+    reg         post_busy, issuing, done;
+    wire        rq_valid;
+    wire        rq_ready;
+    wire [7:0]  rq_q;
+    wire [7:0]  rq_tag;
 
     always @(posedge clk or negedge rstn) begin
         if (!rstn) begin
@@ -432,7 +437,6 @@ module tt_um_neuralrv_vmm (
     endgenerate
 
     // ------------------------------------------------------- post-processing
-    reg         post_busy, issuing, done;
     reg [3:0]   pc;
     reg         iq_valid, iq_last;
     reg [31:0]  iq_acc;
@@ -461,10 +465,6 @@ module tt_um_neuralrv_vmm (
         end
     end
 
-    wire       rq_valid;
-    wire       rq_ready;
-    wire [7:0] rq_q;
-    wire [7:0] rq_tag;
 `ifdef NRV_REQUANT_FULL
     // fully pipelined 32x32 requantizer from rtl/npu_v2 (1 value / cycle)
     assign rq_ready = 1'b1;
@@ -491,15 +491,30 @@ module tt_um_neuralrv_vmm (
         end
     end
 
-    // confidence feed
-    wire        cf_valid = cfg_csrc ? iq_valid : rq_valid;
-    wire [31:0] cf_data  = cfg_csrc ? iq_acc : {{24{rq_q[7]}}, rq_q};
-    wire        cf_last  = cfg_csrc ? iq_last : (rq_tag[3:0] == (nout - 4'd1));
+    // confidence feed (1-stage pipeline register cuts rq_q / iq_acc -> nrv_confidence critical path)
+    wire        cf_valid_w = cfg_csrc ? iq_valid : rq_valid;
+    wire [31:0] cf_data_w  = cfg_csrc ? iq_acc : {{24{rq_q[7]}}, rq_q};
+    wire        cf_last_w  = cfg_csrc ? iq_last : (rq_tag[3:0] == (nout - 4'd1));
+    reg         cf_valid_r, cf_last_r, cf_esc_r;
+    reg  [31:0] cf_data_r;
+    always @(posedge clk or negedge rstn) begin
+        if (!rstn) begin
+            cf_valid_r <= 1'b0;
+            cf_last_r  <= 1'b0;
+            cf_esc_r   <= 1'b0;
+            cf_data_r  <= 32'd0;
+        end else begin
+            cf_valid_r <= cf_valid_w;
+            cf_last_r  <= cf_last_w;
+            cf_esc_r   <= cfg_esc & ~bp_on;
+            if (cf_valid_w) cf_data_r <= cf_data_w;
+        end
+    end
     nrv_confidence u_conf (
         .clk(clk), .rst_n(rstn),
         .cfg_we(pol_we), .cfg_addr(pol_addr), .cfg_wdata(pol_data),
         .threshold(c_thr), .budget(c_bud), .min_level(c_min), .esc_cost(c_cost),
-        .in_valid(cf_valid), .in_data(cf_data), .in_last(cf_last), .esc_en(cfg_esc & ~bp_on),
+        .in_valid(cf_valid_r), .in_data(cf_data_r), .in_last(cf_last_r), .esc_en(cf_esc_r),
         .dec_valid(dec_valid), .exit_flag(c_exit), .escalate(c_esc),
         .margin(c_margin), .top1_idx(c_t1i), .top1_val(c_t1), .top2_val(c_t2)
     );

@@ -133,7 +133,12 @@ and the `nrv_requant_mc` multiply step. In v2.1 both are pipelined. The worst pa
 The fix for the slow corner is **one register between `nrv_requant_mc` and
 `nrv_confidence`** in the wrapper. It costs one cycle per value of post-processing, about
 41 flops, and no RTL change in `rtl/npu_v2`. With it, ss would be limited by the next
-path. That has not been re-hardened.
+path. **Update (RTL):** the 1-cycle pipeline register (`cf_valid_r` / `cf_data_r` /
+`cf_last_r` / `cf_esc_r` in `asic/src/tt_um_neuralrv_vmm.v` and
+`asic/tt_submission/src/tt_um_neuralrv_vmm.v`, along with declaration-order cleanups for
+strict Verilog compilers) has now been added and syntax/elaboration-checked with Questa
+`vlog` (`0` errors, `0` warnings); re-hardening with LibreLane in Docker / TT GDS action
+is still needed to measure post-fix ss slack and complete final DRC/LVS.
 
 ## 4. Sign-off checks
 

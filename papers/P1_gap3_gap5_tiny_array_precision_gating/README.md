@@ -30,40 +30,23 @@ places where numbers are still missing. Remove all of them before you submit.
 
 ## Experiments that remain (in priority order), with exact commands
 
-1. **Per-layer activation sparsity of the CWRU layers** (re-weights Table IV with the 50 % / 80 %
-   per-MAC energies). There is no script for this yet. Write
-   `papers/P1_gap3_gap5_tiny_array_precision_gating/scripts/layer_sparsity.py`. It should load the nrvc
-   golden model used by `models/flagship_study/study.py` and count `x == x_zp` per layer input over the
-   2,760 test windows per split. Then interpolate the per-MAC energy between the 0 / 50 / 80 % rows of
-   Table II.
-2. **v2.1 sign-off numbers** (replace every GR number). Run the full TT flow:
-   ```
-   cd asic && . scripts/env.sh
-   python scripts/run_tt.py tt_v21_50
-   python scripts/power.py <run dir> adaptive results/tt_v21_50/power_vcd.json
-   python scripts/energy_table.py results/tt_v21_50/power_vcd.json \
-          results/sky130_adaptive_50/power_vcd.json results/sky130_baseline_50/power_vcd.json
-   ```
-   Or push `asic/tt_submission` to GitHub and let the TT GDS action run (see `asic/README.md` section 6).
+1. **DONE — `papers/P1_gap3_gap5_tiny_array_precision_gating/scripts/layer_sparsity.py`**: measured
+   per-layer `x == x_zp` over all 2,760 CWRU test windows in `nrvc` (`36.2%` noisy / `34.0%` hard
+   weighted on `base` QAT INT8; Conv0/FC 0.5–5.6%, Conv1–3 34–52%). Results saved to
+   `scripts/layer_sparsity_results.json` and integrated into Section V (`tab:cwru` discussion).
+2. **v2.1 sign-off numbers** (replace every GR number). Note: the `rq_q -> nrv_confidence`
+   1-cycle pipeline register fix has been applied in `asic/src/tt_um_neuralrv_vmm.v` and
+   `asic/tt_submission/src/tt_um_neuralrv_vmm.v` (+ Questa `vlog` 0 errors/0 warnings), but
+   full LibreLane P&R + DRC/LVS still needs Docker/Linux or Tiny Tapeout GitHub Actions (`gds.yaml`).
    **Also harden a v2.1 *baseline* (`NRV_BASELINE=1`).** Without it, Table III's v2.1 rows mix bases.
-3. **Quartus v2.1** (Table V, run 5+): uncomment `VERILOG_MACRO "NRV_NPU_V2=1"` in
-   `synth/NeuralRV_DE2_115.qsf`, then compile at 25 MHz and at 50 MHz. Record the results in
-   `docs/QUARTUS_RESULTS.md` using the same columns.
-4. **Board energy (level 2, `docs/ENERGY_METHOD.md`)**: INA226 on the 12 V input of the DE2-115. Replace
-   `work()` in `sdk/examples/power_monitor` with a loop of NPU v2 jobs (W8A8, W4A8, zero-skip on/off;
-   use `sdk/examples/vmm_adaptive_demo` as the driver example). Then run:
-   ```
-   make -C sdk APP=examples/power_monitor flash-jtag
-   python tools/energy/ina226_logger.py --port COMx --out p1_w8a8.csv
-   ```
-   Report E = (P_active - P_idle) * t with the 95 % confidence interval that the logger prints. Mind
-   the observer effect described in ENERGY_METHOD.md: read the INA226 from a second MCU or PC if you can.
-5. **Glitch-aware power**: SDF-annotated gate-level simulation (Questa with an SDF from OpenROAD) or the
-   OpenROAD glitch flow. This one is needed only to strengthen the zero-gating claim.
-6. **N = 8** hardening (the array-size axis of the break-even map). This one is optional for AICAS.
-7. **3 training seeds** for Table IV. `train_variants.py` has no `--seed` option yet (only `--arch`,
-   `--steps`, `--qsteps`). Add one that seeds torch/numpy and writes to `ckpt/seed<S>/`, then rerun
-   `study.py` and `make_report.py` for each seed and report mean and std.
+3. **DONE — Quartus v2.1** (Table V, Runs 5–7): compiled legacy+WFI (25/50 MHz) and NPU v2.1
+   (`PIPE_RECOMB=1`, 25 MHz) in Quartus 24.1; recorded in `docs/QUARTUS_RESULTS.md` and `tab:fpga`.
+4. **Board energy (level 2, `docs/ENERGY_METHOD.md`)**: pending physical DE2-115 + INA226 hardware.
+5. **Glitch-aware power**: SDF-annotated gate-level simulation (or OpenROAD glitch flow); requires
+   post-route SDF from Linux EDA tools.
+6. **N = 8** hardening (the array-size axis of the break-even map, optional for AICAS; requires Linux EDA).
+7. **DONE — 3 training seeds** for CWRU (`--seed 0 1 2` in `models/flagship_study/train_variants.py` and
+   `study.py`, summarized in `models/flagship_study/MULTISEED_SUMMARY.md` and integrated into Section V).
 
 ## Before submission
 * Read MaskPE (arXiv 2611.26432) in full. If it gates activations on tiny arrays, reword the related

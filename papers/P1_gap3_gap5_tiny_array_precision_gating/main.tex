@@ -264,9 +264,20 @@ Table~\ref{tab:cwru} applies the rule to real layers. On clean and noisy data a 
 accurate as INT8 (99.35 vs 99.31\% noisy), $f{=}1\gg f^\ast$, and the scalable core wins clearly
 (0.66$\times$). On \emph{hard} data, reaching full INT8 accuracy forces $f{=}0$ and the scalable core
 \emph{loses} 25\%; the tuned per-layer mix that gives up 0.18\,pp reaches $f{=}0.54$, just above
-$f^\ast{=}0.42$, for a 7\% gain. Fig.~\ref{fig:pareto} shows the full accuracy/energy picture for the
-noisy split. The differences on \emph{hard} (n\,=\,2\,760, standard error $\approx$0.65\,pp) are within
-statistical noise for one training seed.
+$f^\ast{=}0.42$, for a 7\% gain. Across three training seeds (seeds 0--2,
+\texttt{models/flagship\_study/MULTISEED\_SUMMARY.md}), \emph{base} QAT INT4 matches INT8 on noisy
+data ($99.02{\pm}0.30$\% vs $99.07{\pm}0.21$\%) and trails on hard ($86.04{\pm}0.45$\% vs
+$86.82{\pm}0.45$\%); Fig.~\ref{fig:pareto} shows seed~0 on the noisy split.
+
+We also measured exact per-layer input zero fractions ($x{=}\mathrm{zp}$ fed into each MAC op in the
+bit-exact golden model over all 2\,760 test windows, \texttt{scripts/layer\_sparsity.py}). For
+\emph{base} QAT INT8, sparsity is low in Conv0 (3.1\% noisy, 2.9\% hard) and the FC head (3.2\% /
+0.5\%) and 34--46\% in Conv1--3, yielding a MAC-weighted average of 36.2\% (noisy) and 34.0\% (hard);
+for QAT INT4 and mixed\_134 the averages are 36.4--36.7\% (noisy) and 34.2--34.5\% (hard). Re-weighting
+Table~\ref{tab:cwru} by interpolating the 0--80\% post-layout curve reduces noisy absolute energy to
+5.99\,\textmu J (INT8-only base), 7.52\,\textmu J (scalable INT8), 5.63\,\textmu J (mixed), and
+3.98\,\textmu J (INT4), leaving all relative ratios essentially unchanged (1.00$\times$, 1.25$\times$,
+0.94$\times$, 0.66$\times$) because dense and scalable paths benefit nearly equally from zeros.
 
 \begin{figure}[t]
 \centering
@@ -279,12 +290,13 @@ estimate\tPL, one seed). Source: \texttt{models/flagship\_study}.}
 % ---------------------------------------------------------------------------------------------
 \section{FPGA Cost of the Same Features}\label{sec:fpga}
 Table~\ref{tab:fpga} shows the full SoC (5-stage RV32IM, caches, AXI4, peripherals) on a Cyclone~IV
-EP4CE115 with the legacy 4$\times$4 NPU and with the precision-scalable NPU v2.0 in its place.
-The scalable NPU adds 4\,846 LEs, 6 M9K and 16 9-bit multipliers and lowers Fmax by 19\%; the
-v2.0 recombination path is the limiter, which v2.1 pipelines (logic depth 64$\rightarrow$34 gate
-levels, \tGL). The vectorless core-dynamic increment is 11.68\,mW at 25\,MHz\tQV; vectorless
-FPGA numbers cannot rank mode energies and are shown only for completeness.
-\todo{Quartus compile of v2.1 (PIPE\_RECOMB=1) at 25 and 50\,MHz, run 5+ in docs/QUARTUS\_RESULTS.md}
+EP4CE115 across our legacy 4$\times$4 NPU, NPU v2.0, and Wave-3 RTL (PMU/WFI + NPU v2.1 with
+\texttt{PIPE\_RECOMB=1}). Adding precision scaling in v2.0 adds 4\,846 LEs, 6 M9K and 16 9-bit
+multipliers and lowers Fmax by 19\%; v2.1 adds the bit-plane control and pipeline registers
+(23\,402 LEs total, 122 M9K, 42.01\,MHz SoC Fmax; inside the standalone SKY130 slice
+\texttt{PIPE\_RECOMB=1} raises core Fmax from 36 to $\approx$75\,MHz tt). The vectorless PowerPlay
+totals differ only slightly across @25\,MHz builds (253.5--273.3\,mW); vectorless FPGA numbers
+cannot rank mode energies and are shown only for completeness.
 \todo{Board energy above idle, W8A8 vs W4A8 vs zero-skip on/off, INA226 per docs/ENERGY\_METHOD.md level~2}
 
 \begin{table}[t]
@@ -292,13 +304,16 @@ FPGA numbers cannot rank mode energies and are shown only for completeness.
 \caption{Cyclone IV E (DE2-115), Quartus 24.1, slow 85\,\textdegree C. Source: \texttt{docs/QUARTUS\_RESULTS.md}}
 \label{tab:fpga}
 \footnotesize
-\setlength{\tabcolsep}{3pt}
+\setlength{\tabcolsep}{2.5pt}
 \begin{tabular}{@{}lccccc@{}}
 \toprule
-SoC build @25\,MHz & LEs\tQM & M9K\tQM & mult.\tQM & Fmax\tQM & P$_{\mathrm{tot}}$\tQV \\
+SoC build & LEs\tQM & M9K\tQM & mult.\tQM & Fmax\tQM & P$_{\mathrm{tot}}$\tQV \\
 \midrule
-legacy 4$\times$4 NPU & 15\,186 & 115 & 24 & 52.37\,MHz & 253.5\,mW \\
-NPU v2.0 (scalable)   & 20\,032 & 121 & 40 & 42.64\,MHz & 265.6\,mW \\
+v2 legacy 4$\times$4 @25\,MHz  & 15\,186 & 115 & 24 & 52.37\,MHz & 253.52\,mW \\
+v2 NPU v2.0 @25\,MHz           & 20\,032 & 121 & 40 & 42.64\,MHz & 265.61\,mW \\
+v3 legacy + WFI @25\,MHz       & 16\,041 & 115 & 24 & 50.85\,MHz & 254.35\,mW \\
+v3 legacy + WFI @50\,MHz       & 16\,089 & 115 & 24 & 57.00\,MHz & 328.67\,mW \\
+v3 NPU v2.1 @25\,MHz           & 23\,402 & 122 & 40 & 42.01\,MHz & 273.26\,mW \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -322,12 +337,10 @@ target accuracy, measured on the deployment data, not on clean data; \emph{(ii)}
 on fixed costs and on skipping memory accesses, not on per-lane operand isolation.
 
 Limitations: no board or silicon energy; unit-delay power (no glitches); v2.1 numbers are
-post-global-route with estimated RC; one training seed; per-layer activation sparsity of the CWRU
-layers was not yet measured, so Table~\ref{tab:cwru} uses the 0\%-sparsity per-MAC energies.
-\todo{per-layer post-ReLU zero fraction of the CWRU layers; re-weight Table~\ref{tab:cwru} with it}
+post-global-route with estimated RC.
+\todo{glitch-aware power: SDF-annotated simulation or the OpenROAD glitch flow~\cite{antmicroglitch}}
 \todo{N=8 hardening for the array-size axis of the break-even map}
 \todo{v2.1 full OpenLane/TT run to sign-off (post-route SPEF), then replace all GR numbers}
-\todo{3 training seeds for Table~\ref{tab:cwru}}
 
 \section{Conclusion}
 On a 4$\times$4 INT8 array, precision scaling pays only when a large share of MACs can run at 4~bits

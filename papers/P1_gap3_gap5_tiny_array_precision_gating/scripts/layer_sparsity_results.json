@@ -1,0 +1,1092 @@
+{
+  "base": {
+    "q8": {
+      "clean": {
+        "acc": 0.9996376811594203,
+        "weighted_sparsity_mac": 0.3888140416735603,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": 0,
+            "macs": 61440,
+            "sparsity_tensor": 0.03941668081974638,
+            "sparsity_mac": 0.04294355751811594
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.39024569746376814,
+            "sparsity_mac": 0.39594634567481884
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.4220681895380435,
+            "sparsity_mac": 0.4331003028759058
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 98304,
+            "sparsity_tensor": 0.5076104647871377,
+            "sparsity_mac": 0.5203704096844807
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 320,
+            "sparsity_tensor": 0.05552536231884058,
+            "sparsity_mac": 0.05552536231884058
+          }
+        ],
+        "E_uJ_0pct": {
+          "base_v20": 6.60405376,
+          "adapt_v20": 8.2184864,
+          "adapt_v21": 6.98449408
+        },
+        "E_uJ_sp": {
+          "base_v20": 5.933514076830918,
+          "adapt_v20": 7.454394104270531,
+          "adapt_v21": 6.301679999072463
+        }
+      },
+      "noisy": {
+        "acc": 0.9931159420289855,
+        "weighted_sparsity_mac": 0.3621330561981672,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": 0,
+            "macs": 61440,
+            "sparsity_tensor": 0.027782495471014492,
+            "sparsity_mac": 0.031352373943236714
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.3553657863451087,
+            "sparsity_mac": 0.3613530344202899
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.4159866111865942,
+            "sparsity_mac": 0.42711284250452897
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 98304,
+            "sparsity_tensor": 0.4492042430932971,
+            "sparsity_mac": 0.46294629378019325
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 320,
+            "sparsity_tensor": 0.03191802536231884,
+            "sparsity_mac": 0.03191802536231884
+          }
+        ],
+        "E_uJ_0pct": {
+          "base_v20": 6.60405376,
+          "adapt_v20": 8.2184864,
+          "adapt_v21": 6.98449408
+        },
+        "E_uJ_sp": {
+          "base_v20": 5.98938753573913,
+          "adapt_v20": 7.515506063057971,
+          "adapt_v21": 6.355697597710145
+        }
+      },
+      "hard": {
+        "acc": 0.8630434782608696,
+        "weighted_sparsity_mac": 0.3396271894949881,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": 0,
+            "macs": 61440,
+            "sparsity_tensor": 0.02542848448822464,
+            "sparsity_mac": 0.028995980525362317
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.3364227737205616,
+            "sparsity_mac": 0.34255986752717393
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.4115669582201087,
+            "sparsity_mac": 0.42264054008152174
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 98304,
+            "sparsity_tensor": 0.3770157523777174,
+            "sparsity_mac": 0.39161842825332127
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 320,
+            "sparsity_tensor": 0.00474411231884058,
+            "sparsity_mac": 0.00474411231884058
+          }
+        ],
+        "E_uJ_0pct": {
+          "base_v20": 6.60405376,
+          "adapt_v20": 8.2184864,
+          "adapt_v21": 6.98449408
+        },
+        "E_uJ_sp": {
+          "base_v20": 6.027587848782608,
+          "adapt_v20": 7.559194926826087,
+          "adapt_v21": 6.394776078869565
+        }
+      }
+    },
+    "mixed_134": {
+      "clean": {
+        "acc": 0.9996376811594203,
+        "weighted_sparsity_mac": 0.38995626299089664,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": 0,
+            "macs": 61440,
+            "sparsity_tensor": 0.03941668081974638,
+            "sparsity_mac": 0.04294355751811594
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.3902046535326087,
+            "sparsity_mac": 0.39590784929800726
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.4238157410552536,
+            "sparsity_mac": 0.4348346920289855
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 98304,
+            "sparsity_tensor": 0.5105373216711957,
+            "sparsity_mac": 0.5232168298988527
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 320,
+            "sparsity_tensor": 0.05378170289855073,
+            "sparsity_mac": 0.05378170289855073
+          }
+        ],
+        "E_uJ_0pct": {
+          "adapt_v20": 6.147645440000001,
+          "adapt_v21": 5.21811136
+        },
+        "E_uJ_sp": {
+          "adapt_v20": 5.593284399294687,
+          "adapt_v21": 4.719489535043478
+        }
+      },
+      "noisy": {
+        "acc": 0.9934782608695653,
+        "weighted_sparsity_mac": 0.3637090685729173,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": 0,
+            "macs": 61440,
+            "sparsity_tensor": 0.027782495471014492,
+            "sparsity_mac": 0.031352373943236714
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.3555954200634058,
+            "sparsity_mac": 0.36157803300498187
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.41805791440217394,
+            "sparsity_mac": 0.4291598024230072
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 98304,
+            "sparsity_tensor": 0.4533234969429348,
+            "sparsity_mac": 0.4669834597675121
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 320,
+            "sparsity_tensor": 0.03061594202898551,
+            "sparsity_mac": 0.03061594202898551
+          }
+        ],
+        "E_uJ_0pct": {
+          "adapt_v20": 6.147645440000001,
+          "adapt_v21": 5.21811136
+        },
+        "E_uJ_sp": {
+          "adapt_v20": 5.630888465855073,
+          "adapt_v21": 4.752726532057971
+        }
+      },
+      "hard": {
+        "acc": 0.861231884057971,
+        "weighted_sparsity_mac": 0.3415717531910301,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": 0,
+            "macs": 61440,
+            "sparsity_tensor": 0.02542848448822464,
+            "sparsity_mac": 0.028995980525362317
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.33670335852581523,
+            "sparsity_mac": 0.34283758633378625
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.4141700634057971,
+            "sparsity_mac": 0.4252149852807971
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 98304,
+            "sparsity_tensor": 0.38198454483695654,
+            "sparsity_mac": 0.39651102996678744
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 320,
+            "sparsity_tensor": 0.005332880434782608,
+            "sparsity_mac": 0.005332880434782608
+          }
+        ],
+        "E_uJ_0pct": {
+          "adapt_v20": 6.147645440000001,
+          "adapt_v21": 5.21811136
+        },
+        "E_uJ_sp": {
+          "adapt_v20": 5.655850645231884,
+          "adapt_v21": 4.775355201840579
+        }
+      }
+    },
+    "q4": {
+      "clean": {
+        "acc": 0.9996376811594203,
+        "weighted_sparsity_mac": 0.39242633698076823,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": 0,
+            "macs": 61440,
+            "sparsity_tensor": 0.03941668081974638,
+            "sparsity_mac": 0.04294355751811594
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.38774537901947465,
+            "sparsity_mac": 0.3934707597373188
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.42626528532608693,
+            "sparsity_mac": 0.4372276947463768
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 98304,
+            "sparsity_tensor": 0.5230960569519928,
+            "sparsity_mac": 0.5355449879227053
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 320,
+            "sparsity_tensor": 0.05403079710144928,
+            "sparsity_mac": 0.05403079710144928
+          }
+        ],
+        "E_uJ_0pct": {
+          "adapt_v20": 4.370186240000001,
+          "adapt_v21": 3.70197696
+        },
+        "E_uJ_sp": {
+          "adapt_v20": 3.9426068308212563,
+          "adapt_v21": 3.314891271594203
+        }
+      },
+      "noisy": {
+        "acc": 0.9934782608695653,
+        "weighted_sparsity_mac": 0.36683943340911557,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": 0,
+            "macs": 61440,
+            "sparsity_tensor": 0.027782495471014492,
+            "sparsity_mac": 0.031352373943236714
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.353500587352808,
+            "sparsity_mac": 0.35950573907382244
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.42092391304347826,
+            "sparsity_mac": 0.4319574416893116
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 98304,
+            "sparsity_tensor": 0.46786684782608695,
+            "sparsity_mac": 0.4813048431838768
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 320,
+            "sparsity_tensor": 0.031012228260869565,
+            "sparsity_mac": 0.031012228260869565
+          }
+        ],
+        "E_uJ_0pct": {
+          "adapt_v20": 4.370186240000001,
+          "adapt_v21": 3.70197696
+        },
+        "E_uJ_sp": {
+          "adapt_v20": 3.980132502913044,
+          "adapt_v21": 3.3477079694347824
+        }
+      },
+      "hard": {
+        "acc": 0.8583333333333333,
+        "weighted_sparsity_mac": 0.3453861992701327,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": 0,
+            "macs": 61440,
+            "sparsity_tensor": 0.02542848448822464,
+            "sparsity_mac": 0.028995980525362317
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.335044971410779,
+            "sparsity_mac": 0.34119908429574275
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 163840,
+            "sparsity_tensor": 0.4171729930932971,
+            "sparsity_mac": 0.4281443897192029
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 98304,
+            "sparsity_tensor": 0.3989321501358696,
+            "sparsity_mac": 0.4132860856355676
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 320,
+            "sparsity_tensor": 0.005072463768115942,
+            "sparsity_mac": 0.005072463768115942
+          }
+        ],
+        "E_uJ_0pct": {
+          "adapt_v20": 4.370186240000001,
+          "adapt_v21": 3.70197696
+        },
+        "E_uJ_sp": {
+          "adapt_v20": 4.002943338898551,
+          "adapt_v21": 3.368426068173912
+        }
+      }
+    }
+  },
+  "small": {
+    "q8": {
+      "clean": {
+        "acc": 0.9981884057971014,
+        "weighted_sparsity_mac": 0.32826645066584614,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": 0,
+            "macs": 30720,
+            "sparsity_tensor": 0.03941668081974638,
+            "sparsity_mac": 0.04294355751811594
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.26252795233242754,
+            "sparsity_mac": 0.2694807235054348
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.43685355808423915,
+            "sparsity_mac": 0.4481576228487319
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 24576,
+            "sparsity_tensor": 0.46866720448369564,
+            "sparsity_mac": 0.4830467334692029
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 160,
+            "sparsity_tensor": 0.05002264492753623,
+            "sparsity_mac": 0.05002264492753623
+          }
+        ],
+        "E_uJ_0pct": {
+          "base_v20": 2.9692678399999997,
+          "adapt_v20": 3.6951376000000002,
+          "adapt_v21": 3.14031872
+        },
+        "E_uJ_sp": {
+          "base_v20": 2.7187512719130433,
+          "adapt_v20": 3.4086272721304347,
+          "adapt_v21": 2.884043150347826
+        }
+      },
+      "noisy": {
+        "acc": 0.9876811594202899,
+        "weighted_sparsity_mac": 0.311927819880006,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": 0,
+            "macs": 30720,
+            "sparsity_tensor": 0.027782495471014492,
+            "sparsity_mac": 0.031352373943236714
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.2654509171195652,
+            "sparsity_mac": 0.27234339617300724
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.4171676856884058,
+            "sparsity_mac": 0.4287601902173913
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 24576,
+            "sparsity_tensor": 0.39132345448369565,
+            "sparsity_mac": 0.40706002792874396
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 160,
+            "sparsity_tensor": 0.019157608695652174,
+            "sparsity_mac": 0.019157608695652174
+          }
+        ],
+        "E_uJ_0pct": {
+          "base_v20": 2.9692678399999997,
+          "adapt_v20": 3.6951376000000002,
+          "adapt_v21": 3.14031872
+        },
+        "E_uJ_sp": {
+          "base_v20": 2.731220099304348,
+          "adapt_v20": 3.422887597710145,
+          "adapt_v21": 2.8967986174492752
+        }
+      },
+      "hard": {
+        "acc": 0.8416666666666667,
+        "weighted_sparsity_mac": 0.29088091775103253,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": 0,
+            "macs": 30720,
+            "sparsity_tensor": 0.02542848448822464,
+            "sparsity_mac": 0.028995980525362317
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.25879260076992755,
+            "sparsity_mac": 0.26572994508605075
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.3920728600543478,
+            "sparsity_mac": 0.40393547610960145
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 24576,
+            "sparsity_tensor": 0.3101930480072464,
+            "sparsity_mac": 0.32711447010869565
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 160,
+            "sparsity_tensor": 0.0006793478260869565,
+            "sparsity_mac": 0.0006793478260869565
+          }
+        ],
+        "E_uJ_0pct": {
+          "base_v20": 2.9692678399999997,
+          "adapt_v20": 3.6951376000000002,
+          "adapt_v21": 3.14031872
+        },
+        "E_uJ_sp": {
+          "base_v20": 2.747282044347826,
+          "adapt_v20": 3.4412572934782606,
+          "adapt_v21": 2.9132298026086954
+        }
+      }
+    },
+    "mixed_0134": {
+      "clean": {
+        "acc": 0.9985507246376811,
+        "weighted_sparsity_mac": 0.3307437918599069,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": 0,
+            "macs": 30720,
+            "sparsity_tensor": 0.03941668081974638,
+            "sparsity_mac": 0.04294355751811594
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.2607117583786232,
+            "sparsity_mac": 0.26768257472826085
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.44600493942481884,
+            "sparsity_mac": 0.4571412194293478
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 24576,
+            "sparsity_tensor": 0.46672540194746376,
+            "sparsity_mac": 0.4812301856884058
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 160,
+            "sparsity_tensor": 0.04553894927536232,
+            "sparsity_mac": 0.04553894927536232
+          }
+        ],
+        "E_uJ_0pct": {
+          "adapt_v20": 2.61124096,
+          "adapt_v21": 2.2157782399999997
+        },
+        "E_uJ_sp": {
+          "adapt_v20": 2.385715620884058,
+          "adapt_v21": 2.0129978409130436
+        }
+      },
+      "noisy": {
+        "acc": 0.9876811594202899,
+        "weighted_sparsity_mac": 0.31492759042374335,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": 0,
+            "macs": 30720,
+            "sparsity_tensor": 0.027782495471014492,
+            "sparsity_mac": 0.031352373943236714
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.2640264096467391,
+            "sparsity_mac": 0.2709275928442029
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.42756489187047103,
+            "sparsity_mac": 0.43895585654438407
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 24576,
+            "sparsity_tensor": 0.38874759397644926,
+            "sparsity_mac": 0.40457309593900964
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 160,
+            "sparsity_tensor": 0.017346014492753623,
+            "sparsity_mac": 0.017346014492753623
+          }
+        ],
+        "E_uJ_0pct": {
+          "adapt_v20": 2.61124096,
+          "adapt_v21": 2.2157782399999997
+        },
+        "E_uJ_sp": {
+          "adapt_v20": 2.395958338521739,
+          "adapt_v21": 2.022219128724638
+        }
+      },
+      "hard": {
+        "acc": 0.8358695652173913,
+        "weighted_sparsity_mac": 0.2946988300638459,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": 0,
+            "macs": 30720,
+            "sparsity_tensor": 0.02542848448822464,
+            "sparsity_mac": 0.028995980525362317
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.25754182235054346,
+            "sparsity_mac": 0.2644861016757246
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 8,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.40418966542119567,
+            "sparsity_mac": 0.4158311396059783
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 24576,
+            "sparsity_tensor": 0.3087119282155797,
+            "sparsity_mac": 0.32567675309480676
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 160,
+            "sparsity_tensor": 0.0006114130434782609,
+            "sparsity_mac": 0.0006114130434782609
+          }
+        ],
+        "E_uJ_0pct": {
+          "adapt_v20": 2.61124096,
+          "adapt_v21": 2.2157782399999997
+        },
+        "E_uJ_sp": {
+          "adapt_v20": 2.409038884768116,
+          "adapt_v21": 2.033995694826087
+        }
+      }
+    },
+    "q4": {
+      "clean": {
+        "acc": 0.9981884057971014,
+        "weighted_sparsity_mac": 0.33320375531080226,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": 0,
+            "macs": 30720,
+            "sparsity_tensor": 0.03941668081974638,
+            "sparsity_mac": 0.04294355751811594
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.2591467815896739,
+            "sparsity_mac": 0.26613705842391305
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.45277895720108696,
+            "sparsity_mac": 0.46383781985960143
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 24576,
+            "sparsity_tensor": 0.47158840013586956,
+            "sparsity_mac": 0.4859889228562802
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 160,
+            "sparsity_tensor": 0.048867753623188404,
+            "sparsity_mac": 0.048867753623188404
+          }
+        ],
+        "E_uJ_0pct": {
+          "adapt_v20": 1.9648921600000002,
+          "adapt_v21": 1.66445664
+        },
+        "E_uJ_sp": {
+          "adapt_v20": 1.80559901342029,
+          "adapt_v21": 1.5197775435652174
+        }
+      },
+      "noisy": {
+        "acc": 0.9884057971014493,
+        "weighted_sparsity_mac": 0.3172983487872655,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": 0,
+            "macs": 30720,
+            "sparsity_tensor": 0.027782495471014492,
+            "sparsity_mac": 0.031352373943236714
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.26273671025815215,
+            "sparsity_mac": 0.26965296648550724
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.4348494819972826,
+            "sparsity_mac": 0.44616479846014495
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 24576,
+            "sparsity_tensor": 0.3901756397192029,
+            "sparsity_mac": 0.4059457087862319
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 160,
+            "sparsity_tensor": 0.017504528985507247,
+            "sparsity_mac": 0.017504528985507247
+          }
+        ],
+        "E_uJ_0pct": {
+          "adapt_v20": 1.9648921600000002,
+          "adapt_v21": 1.66445664
+        },
+        "E_uJ_sp": {
+          "adapt_v20": 1.8132028360434784,
+          "adapt_v21": 1.5266837677826086
+        }
+      },
+      "hard": {
+        "acc": 0.8336956521739131,
+        "weighted_sparsity_mac": 0.29683338792171843,
+        "layers": [
+          {
+            "layer": 0,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": 0,
+            "macs": 30720,
+            "sparsity_tensor": 0.02542848448822464,
+            "sparsity_mac": 0.028995980525362317
+          },
+          {
+            "layer": 1,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.25609926970108693,
+            "sparsity_mac": 0.2630573482789855
+          },
+          {
+            "layer": 2,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 81920,
+            "sparsity_tensor": 0.4116532920063406,
+            "sparsity_mac": 0.42319958673007246
+          },
+          {
+            "layer": 3,
+            "op": "conv",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 24576,
+            "sparsity_tensor": 0.307957569067029,
+            "sparsity_mac": 0.3249233374849034
+          },
+          {
+            "layer": 4,
+            "op": "fc",
+            "wbits": 4,
+            "in_zp": -128,
+            "macs": 160,
+            "sparsity_tensor": 0.0008378623188405797,
+            "sparsity_mac": 0.0008378623188405797
+          }
+        ],
+        "E_uJ_0pct": {
+          "adapt_v20": 1.9648921600000002,
+          "adapt_v21": 1.66445664
+        },
+        "E_uJ_sp": {
+          "adapt_v20": 1.8229864232898552,
+          "adapt_v21": 1.5355697782173912
+        }
+      }
+    }
+  }
+}

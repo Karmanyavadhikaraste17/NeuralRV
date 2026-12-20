@@ -251,40 +251,48 @@ below static INT4.
 
 \begin{table}[t]
 \centering
-\caption{Iso-accuracy energy on \emph{hard} CWRU (relative to static INT8, SKY130 per-MAC
-estimate\tPL; \texttt{models/flagship\_study/RESULTS.md}). Target = INT8 accuracy / INT8 $-$0.25\,pp}
+\caption{Iso-accuracy energy on \emph{hard} CWRU across 3 seeds (relative to static INT8, SKY130
+per-MAC estimate\tPL; \texttt{models/flagship\_study/MULTISEED\_SUMMARY.md}). Shown as seeds reaching target: mean$\pm$sd (n.r. = 0/3).}
 \label{tab:iso}
 \footnotesize
-\setlength{\tabcolsep}{2.5pt}
+\setlength{\tabcolsep}{2pt}
 \begin{tabular}{@{}lcccc@{}}
 \toprule
-& \multicolumn{2}{c}{base (86.30\%)} & \multicolumn{2}{c}{small (84.17\%)} \\
+& \multicolumn{2}{c}{base (86.82$\pm$0.45\%)} & \multicolumn{2}{c}{small (84.09$\pm$0.30\%)} \\
 method & $=$INT8 & $-$0.25 & $=$INT8 & $-$0.25 \\
 \midrule
 (ii) static INT4              & n.r. & n.r. & n.r. & n.r. \\
-(iii) static mixed (tuned)    & 1.000 & 0.748 & 0.882 & 0.882 \\
-(lit) INT4 model$\rightarrow$INT8 model$^\dagger$ & 0.695 & 0.604 & 0.723 & 0.578 \\
-(iv) bp-PTQ, full recompute   & n.r. & 0.904 & 0.902 & 0.873 \\
-(v) bp-PTQ, reuse             & n.r. & 0.815 & \textbf{0.806} & 0.786 \\
-(v+) bp-PTQ, delta bound      & n.r. & 0.784 & 0.779 & 0.762 \\
-(v) bp-aware (no first), reuse & 0.601 & 0.591 & n.r. & n.r. \\
-(v) bp-aware (all), reuse$^\ddagger$ & 0.532 & 0.532 & n.r. & n.r. \\
+(iii) static mixed (oracle)   & 3/3: 1.000 & 3/3: 0.916$\pm$.145 & 3/3: 0.921$\pm$.068 & 3/3: 0.921$\pm$.068 \\
+(lit) INT4$\rightarrow$INT8$^\dagger$ & 3/3: 0.696$\pm$.026 & 3/3: 0.617$\pm$.025 & 3/3: 0.629$\pm$.087 & 3/3: 0.571$\pm$.017 \\
+(iv) bp-PTQ, recompute        & n.r. & 2/3: 0.958$\pm$.077 & 3/3: 0.993$\pm$.080 & 3/3: 0.954$\pm$.079 \\
+(v) bp-PTQ, reuse             & n.r. & 2/3: 0.854$\pm$.055 & \textbf{3/3: 0.868$\pm$.055} & \textbf{3/3: 0.842$\pm$.054} \\
+(v+) bp-PTQ, delta bound      & n.r. & 2/3: 0.815$\pm$.043 & 3/3: 0.828$\pm$.043 & 3/3: 0.806$\pm$.044 \\
+(v) bp-aware (no 1st), reuse  & 1/3: 0.601 & 2/3: 0.630$\pm$.055 & 1/3: 0.635 & 1/3: 0.611 \\
+(v) bp-aware (all), reuse$^\ddagger$ & 1/3: 0.532 & 2/3: 0.615$\pm$.117 & 1/3: 0.674 & 1/3: 0.648 \\
 \bottomrule
-\multicolumn{5}{@{}l}{\scriptsize n.r.\ = not reached. $^\dagger$1.5$\times$ weight storage.
-Std.\ error $\approx$0.65\,pp (one seed).}\\
-\multicolumn{5}{@{}l}{\scriptsize $^\ddagger$cheap pass alone 86.45\%: acts as a better-trained INT4 model.}
+\multicolumn{5}{@{}l}{\scriptsize $^\dagger$1.5$\times$ weight storage.
+$^\ddagger$Only 1/3 seeds preserves full INT8 accuracy on noisy/hard; acts like INT4.}
 \end{tabular}
 \end{table}
 
-\textbf{Hard data: competitive, not yet significant.} Where INT4 loses accuracy, the picture changes
-(Table~\ref{tab:iso}). On \emph{small}, the reuse cascade reaches INT8 accuracy at 0.806$\times$,
-against 0.882$\times$ for tuned static mixed precision (about 8\% less energy) and 0.902$\times$ with
-full recompute. On \emph{base}, the bp-aware cascades reach it at 0.53--0.60$\times$, but their cheap pass
-alone already scores 86.2--86.5\% (static QAT INT4: 85.83\%), so they behave like a better-trained INT4
-model stored inside an INT8 one, and the full INT8 accuracy of the same weights drops (99.31$\rightarrow$99.13\%
-noisy). Bit-plane-aware training is therefore a training result, not a cascade result.
-The two-model cascade is cheaper in MAC terms but needs 1.5$\times$ weight memory. All gaps are within
-1--2 standard errors for one seed. Fig.~\ref{fig:pareto} shows the full trade-off.
+\textbf{Hard data (3 seeds): reuse holds on \emph{small}, mixed on \emph{base}.} Across 3 training
+seeds (Table~\ref{tab:iso}), static INT4 never reaches within 0.25\,pp of INT8 on \emph{hard}
+(base: 86.04$\pm$0.45\% vs 86.82$\pm$0.45\%; small: 83.42$\pm$0.19\% vs 84.09$\pm$0.30\%). On
+\emph{small}, the bp-PTQ reuse cascade reaches full INT8 in all 3/3 seeds at 0.868$\pm$0.055$\times$
+energy, beating both full recompute (0.993$\pm$0.080$\times$) and the oracle static mixed-precision
+baseline (0.921$\pm$0.068$\times$). On \emph{base}, bp-PTQ reuse reaches INT8$-$0.25\,pp in 2/3 seeds
+at 0.854$\pm$0.055$\times$ vs oracle static mixed at 0.916$\pm$0.145$\times$, while bp-aware training
+fails to recover full INT8 in 2/3 seeds because hi-plane regularisation degrades the full pass.
+
+\textbf{Distribution shift: noisy calibration evaluated on \emph{hard}.} Static mixed precision
+in Table~\ref{tab:iso} assumes oracle knowledge of the \emph{hard} split. Selecting the static mixed
+model on the pre-shift noisy validation set (\texttt{val\_noisy\_acc} within 0 / 0.25\,pp of INT8)
+picks 3--5 INT4 layers ($E{=}0.59$--$0.76\times$), which then drops by $-$0.77\,pp (base, eq/m025:
+86.05$\pm$0.30\% at 0.656$\times$) and $-$0.41 to $-$0.60\,pp (small: 83.68$\pm$0.46\% at
+0.764$\times$ / 83.49$\pm$0.20\% at 0.590$\times$) once SNR drops to [$-$10,\,$-$2]\,dB. Without
+re-training or threshold tuning, bp-PTQ reuse at threshold~16 raises escalation to 42.7\% on
+\emph{small} hard and reaches 84.11$\pm$0.29\% ($+$0.01\,pp vs INT8) at 0.890$\times$; on \emph{base},
+threshold~24 raises escalation to 51.1\% and holds within $-$0.24\,pp (86.58$\pm$0.35\% at 0.957$\times$).
 
 \textbf{Reuse is real but small at network level.} Reusing the hi sums of the first BP layer saves
 2--10\% of the escalation-inclusive energy versus full recompute, more at high escalation rates.
@@ -316,6 +324,21 @@ graceful degradation for an energy-harvesting node, not a better Pareto point.
 \label{fig:policy}
 \end{figure}
 
+\subsection{Keyword Spotting on Google Speech Commands}
+To test a task where static 4-bit weights genuinely lose accuracy, we trained two MFCC (49$\times$10,
+12-class) depthwise-separable CNNs~\cite{speechcommands} for 30 epochs (81\,918 train / 5\,055 val /
+5\,688 official test clips, \texttt{models/kws\_dscnn}). Static QAT INT4 (W4A8 on pointwise + FC
+layers) drops by $-$0.90\,pp on DS-CNN-64 (94.06$\rightarrow$93.16\%, 22.6\,k weights, 2.66\,M MACs)
+and by $-$3.08\,pp on DS-CNN-32 (92.53$\rightarrow$89.45\%, 7.2\,k weights, 816\,k MACs) relative to the
+bit-exact INT8 golden model. Over $n{=}3\,000$ test clips with SKY130 v2.1 per-MAC estimates\tGR,
+the partial-sum-reuse cascade at margin threshold 24 escalates only 11.7\% of DS-CNN-64 clips to reach
+94.03\% at 27.80\,\textmu J (0.73$\times$ static INT8's 38.04\,\textmu J), and at threshold 32
+reaches 94.13\% at 29.05\,\textmu J (15.8\% escalation, 0.76$\times$). On DS-CNN-32, threshold 24
+escalates 13.7\% to reach 92.40\% (+2.95\,pp over W4A8) at 9.38\,\textmu J (0.80$\times$ INT8's
+11.69\,\textmu J). Unlike CWRU, KWS therefore exhibits an actual accuracy--energy gain from dynamic
+escalation; however, its 25$\times$5$\times$64 reuse tensor needs a 32\,KB int32 partial-sum buffer,
+targeting the LiteX/VexRiscv SoC rather than tiny microcontroller SRAM.
+
 \subsection{On the SoC}
 In the full-SoC simulation (5-stage RV32IM at 25\,MHz, ADXL345 over I$^2$C, \emph{small} BP model, energy
 levels driven through the PMU), all four decisions (EXIT, ESCALATE, ACCEPT\_CHEAP, SKIP) match the
@@ -340,11 +363,7 @@ shifts. Showing it against always-INT8 is not enough.
 
 \textbf{Missing experiments} (required before submission):
 \todo{board energy per decision (INA226, level 2 of docs/ENERGY\_METHOD.md) for EXIT/ESCALATE/ACCEPT/SKIP}
-\todo{$\geq$3 training seeds for every variant; confidence intervals on Table~\ref{tab:iso}}
-\todo{KWS on Google Speech Commands~\cite{speechcommands} (download failed with HTTP 403 in the build
-environment)}
-\todo{MIMII~\cite{mimii} or ToyADMOS anomaly detection, a task where INT4 costs $\geq$1--2\,pp}
-\todo{distribution-shift protocol: static mixed precision tuned on noisy, evaluated on hard}
+\todo{MIMII~\cite{mimii} or ToyADMOS anomaly detection (Zenodo raw MIMII is 6.6--10.4\,GB per SNR/machine archive)}
 \todo{software-gated baseline (decision on the CPU) to isolate the hardware-gate benefit}
 \todo{v2.1 post-route sign-off power (replace GR numbers) and a v2.1 INT8-only baseline hardening}
 \todo{TT silicon BENCH measurement of hi / lo / W8A8 passes if TTSKY27a chips return}

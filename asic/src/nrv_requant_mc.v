@@ -105,6 +105,21 @@ module nrv_requant_mc #(
         end
     end
 
+    // SRDHM / RDBPOT (S_RND) and zero point + clamp (S_FIN)
+    wire signed [63:0] qd  = p >>> 31;
+    wire signed [31:0] srd = sat1 ? 32'sh7FFF_FFFF : qd[31:0];
+    wire [32:0] mask33 = (33'd1 << rs1) - 33'd1;
+    wire [31:0] mask   = mask33[31:0];
+    wire [31:0] rem    = srd & mask;
+    wire [31:0] thr    = (mask >> 1) + {31'd0, srd[31]};
+    wire signed [31:0] shf = srd >>> rs1;
+    wire signed [32:0] m   = {shf2[31], shf2} + (rnd2 ? 33'sd1 : 33'sd0);
+    wire signed [32:0] yz  = m + {{25{zp1[7]}}, zp1};
+    wire signed [32:0] lo  = {{25{mn1[7]}}, mn1};
+    wire signed [32:0] hi  = {{25{mx1[7]}}, mx1};
+    wire signed [32:0] c1  = (yz < lo) ? lo : yz;
+    wire signed [32:0] c2  = (c1 > hi) ? hi : c1;
+
     // datapath (no reset: every register is written before it is read)
     always @(posedge qclk) begin
         case (st)
@@ -129,21 +144,6 @@ module nrv_requant_mc #(
             default: ;
         endcase
     end
-
-    // SRDHM / RDBPOT (S_RND) and zero point + clamp (S_FIN)
-    wire signed [63:0] qd  = p >>> 31;
-    wire signed [31:0] srd = sat1 ? 32'sh7FFF_FFFF : qd[31:0];
-    wire [32:0] mask33 = (33'd1 << rs1) - 33'd1;
-    wire [31:0] mask   = mask33[31:0];
-    wire [31:0] rem    = srd & mask;
-    wire [31:0] thr    = (mask >> 1) + {31'd0, srd[31]};
-    wire signed [31:0] shf = srd >>> rs1;
-    wire signed [32:0] m   = {shf2[31], shf2} + (rnd2 ? 33'sd1 : 33'sd0);
-    wire signed [32:0] yz  = m + {{25{zp1[7]}}, zp1};
-    wire signed [32:0] lo  = {{25{mn1[7]}}, mn1};
-    wire signed [32:0] hi  = {{25{mx1[7]}}, mx1};
-    wire signed [32:0] c1  = (yz < lo) ? lo : yz;
-    wire signed [32:0] c2  = (c1 > hi) ? hi : c1;
 
     always @(posedge qclk or negedge rst_n) begin
         if (!rst_n) out_valid <= 1'b0;

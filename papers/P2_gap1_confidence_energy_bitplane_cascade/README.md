@@ -36,39 +36,27 @@ honest findings in `models/flagship_study/RESULTS.md`.
 
 ## Missing experiments (in order) and how to run them
 
-1. **Seeds.** Add a `--seed` option to `models/flagship_study/train_variants.py` (it does not exist yet).
-   Then, for S in 1 2 3:
-   ```
-   python models/flagship_study/train_variants.py --seed S
-   python models/flagship_study/train_variants.py --arch small --seed S
-   python models/flagship_study/study.py ; python models/flagship_study/study.py --arch small
-   python models/flagship_study/make_report.py
-   ```
-   Report the mean and a 95 % CI for every row of Table III. Budget: about 1.5 h per seed on 2 cores.
-2. **Distribution-shift protocol** (the experiment that decides the framing). Tune the static
-   mixed-precision model on the *noisy* validation split. Then evaluate it and the cascade on *hard*.
-   If the cascade recovers INT8 accuracy at lower energy than the shifted static model, that is the
-   robustness claim.
-3. **KWS (Google Speech Commands v2).** The download failed with HTTP 403 in the build container. On your
-   PC: `models/kws_dscnn/` has the DS-CNN. Download the dataset (TensorFlow Datasets or the original
-   tarball), train with QAT, and add the variant pipeline of `flagship_study` for it.
-4. **MIMII (or ToyADMOS) anomaly detection.** This is a task where INT4 may lose 1-2 pp. Without such
-   a task the cascade has nothing to recover.
-5. **Software-gated baseline.** Make the same decision on the CPU (C `nrv_nn` cascade, which already
-   exists: `sdk/examples/always_on_vibration CASCADE=1`). Compare cycles with the VMM path
-   (`CASCADE=1 VMM=1`). Then measure the energy of both on the board.
-6. **Board energy per decision** (EXIT / ESCALATE / ACCEPT_CHEAP / SKIP): build the NPU v2 SoC
-   (`NRV_NPU_V2=1` in the .qsf, 25 MHz) and flash `always_on_vibration` with `CASCADE=1 VMM=1`.
-   Measure with the INA226 kit (`docs/ENERGY_METHOD.md`, level 2). Also run the FPGA level-1 estimate:
-   ```
-   python tools/energy/estimate.py --power tools/energy/power_fpga_de2115.yaml \
-          --from-log sdk/build/simapps/logs/always_on_vibration-cascade-vmm.log
-   ```
-7. **v2.1 sign-off power.** Run the full TT flow (`asic/README.md` section 8) and replace every GR
-   number. Also harden an INT8-only v2.1 baseline (`NRV_BASELINE=1`), so that Table II has a
-   same-generation reference.
-8. **Silicon** (only if TTSKY27a chips return in ~Nov 2027). Run BENCH in BP hi, BP lo and W8A8 at swept
-   sparsity on the TT demo board (`asic/tt_submission/docs/info.md`).
+1. **DONE — Seeds (3 seeds, `small` + `base`).** Added `--seed` to
+   `models/flagship_study/train_variants.py` and `study.py`, ran seeds `0, 1, 2`, aggregated mean/std
+   and 95% CIs via `aggregate_seeds.py` (`MULTISEED_SUMMARY.md`), and updated Table III (`tab:iso`).
+2. **DONE — Distribution-shift protocol.** Evaluated static mixed precision selected on pre-shift
+   `val_noisy_acc` (or `val_acc`) vs the un-retuned `bp_ptq/no_first` cascade on `hard` (`dist_shift`
+   in `study.py` & `MULTISEED_SUMMARY.md`), and added to Section V.
+3. **DONE — KWS (Google Speech Commands v0.02).** Trained 30-epoch `dscnn64` and `dscnn32` on real
+   data (`81,918` train / `5,055` val / `5,688` test) via `models/kws_dscnn/run_kws_pc.py`, verified
+   bit-exact golden INT8/W4A8/cascade sweep (`models/kws_dscnn/RESULTS.md` & `runs/full_20261220/`),
+   and added Section V-C to `main.tex`.
+4. **MIMII (or ToyADMOS) anomaly detection.** Open: Zenodo raw MIMII archives are 6.6–10.4 GB each
+   (DCASE2020 single-channel MIMII is ~1.0–1.3 GB per machine). Needs full training pipeline if added.
+5. **Software-gated vs hardware-gated baseline.** RTL SoC cycle comparison already measured (`sdk`
+   `always_on_vibration` `CASCADE=1` vs `CASCADE=1 VMM=1`: `5.37M/10.64M` vs `3.98M/8.73M` cycles);
+   DE2-115 board measurement pending physical hardware.
+6. **Board energy per decision** (EXIT / ESCALATE / ACCEPT_CHEAP / SKIP): DE2-115 QSF compiled cleanly
+   (Quartus Run 7: 23,402 LEs, 42.01 MHz); board INA226 logging pending physical DE2-115 + INA226.
+7. **v2.1 sign-off power & Tiny Tapeout GDS.** Wrapper pipeline register fix (`cf_valid_r` etc.) added
+   in `asic/tt_submission/src/tt_um_neuralrv_vmm.v` (Questa `vlog` 0 errors); full LibreLane P&R,
+   DRC/LVS, and v2.1 baseline hardening require Docker/Linux or TT GitHub Action (`gds.yaml`).
+8. **Silicon** (only if TTSKY27a chips return in ~Nov 2027). Run BENCH on TT demo board.
 
 ## Prior work to read in full before submission
 Springer 2026 cascade paper (DOI 10.1007/s44443-026-01526-4; title and authors still unknown),

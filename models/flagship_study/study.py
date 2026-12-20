@@ -25,6 +25,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 import time
 import numpy as np
 import torch
@@ -39,7 +40,7 @@ from cwru_model import VibNetQ  # noqa: E402
 from nrvc import golden  # noqa: E402
 import train_variants as tv  # noqa: E402
 
-SCRATCH = os.environ.get("NRV_SCRATCH", "/tmp/claude-0/s/200031737368/scratchpad/B/study")
+SCRATCH = os.environ.get("NRV_SCRATCH", os.path.join(tempfile.gettempdir(), "nrv_flagship_study"))
 
 # ---------------------------------------------------------------------------------------------
 # Per-MAC energy models (ESTIMATES; sources in the repo).  'bp2' = both planes of a bit-plane layer
@@ -68,9 +69,9 @@ def calib_data(n=512, seed=5):
 
 
 class Compiler:
-    def __init__(self, arch):
+    def __init__(self, arch, seed=0):
         self.arch = arch
-        self.dir = os.path.join(SCRATCH, arch)
+        self.dir = os.path.join(SCRATCH, f"{arch}_s{seed}")
         os.makedirs(self.dir, exist_ok=True)
         self.calib = calib_data()
         self.names = None
@@ -207,24 +208,30 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--arch", default="base")
     ap.add_argument("--qsteps", type=int, default=1500)
+    ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--plots-only", action="store_true", help="redraw plots from results_<arch>.json")
     a = ap.parse_args()
     if a.plots_only:
         plots(json.load(open(os.path.join(HERE, f"results_{a.arch}.json"))))
         return
     t0 = time.time()
-    torch.manual_seed(0)
+    torch.manual_seed(a.seed)
     arch = a.arch
-    comp = Compiler(arch)
-    mf = tv.get_float(arch, 4000)
+    seed = a.seed
+    cdir = tv.ckpt_dir_for(seed)
+    qseed = 1 + 100 * seed
+    comp = Compiler(arch, seed=seed)
+    mf = tv.get_float(arch, 4000, seed=seed, ckpt_dir=cdir)
     q0 = VibNetQ.from_bn(mf)
-    models = {nm: tv.get_qat(arch, nm, md, q0, a.qsteps) for nm, md in
+    models = {nm: tv.get_qat(arch, nm, md, q0, a.qsteps, seed=qseed, ckpt_dir=cdir) for nm, md in
               [("q8", ["8"]), ("q4", ["4"]), ("bp_ptq", ["bp"]), ("bp_aware", ["bp", "bphi"])]}
     te = cwru.test_sets()
     Xv, yv = cwru.val_sets()
+    n_val_half = len(yv) // 2
+    Xvn, yvn = Xv[n_val_half:], yv[n_val_half:]     # pure noisy validation slice (U[-4, 8] dB)
     nL = len(qat.qlayers(q0))
-    R = dict(arch=arch, energy_models={k: v["src"] for k, v in ENERGY.items()}, n_test=int(len(te["clean"][1])),
-             n_val=int(len(yv)))
+    R = dict(arch=arch, seed=seed, energy_models={k: v["src"] for k, v in ENERGY.items()},
+             n_test=int(len(te["clean"][1])), n_val=int(len(yv)))
 
     def q_inputs(Q, X):
         return golden.quantize_input_batch(Q, X)
@@ -237,16 +244,19 @@ def main():
     R["total_macs"] = int(sum(macs))
     Xq = {k: q_inputs(Q8, te[k][0]) for k in ("clean", "noisy", "hard")}   # same input qparams for every model
     Xvq = q_inputs(Q8, Xv)
+    Xvnq = Xvq[n_val_half:]
     y = te["clean"][1]
     stat = {}
     L8 = {k: logits(Q8, Xq[k]) for k in Xq}
     L4 = {k: logits(Q4, Xq[k]) for k in Xq}
     for nm, Q, L in (("INT8", Q8, L8), ("INT4", Q4, L4)):
         stat[nm] = dict(acc={k: float((np.argmax(L[k], 1) == y).mean()) for k in L},
+                        val_acc=float((np.argmax(logits(Q, Xvq), 1) == yv).mean()),
+                        val_noisy_acc=float((np.argmax(logits(Q, Xvnq), 1) == yvn).mean()),
                         E={en: static_energy(Q, E) for en, E in ENERGY.items()})
     stat["INT8"]["E"]["sky130_baseline_core"] = E8_BASELINE_CORE * R["total_macs"]
     R["float_acc"] = {k: qat.float_acc(q0, *te[k]) for k in ("clean", "noisy", "hard")}
-    print("[study] float", R["float_acc"], " INT8", stat["INT8"]["acc"], " INT4", stat["INT4"]["acc"], flush=True)
+    print(f"[study s{seed}] float", R["float_acc"], " INT8", stat["INT8"]["acc"], " INT4", stat["INT4"]["acc"], flush=True)
 
     # ---------------- (iii) greedy mixed precision ----------------
     cur = []
@@ -265,19 +275,43 @@ def main():
                 best = (score, j)
         cur = cur + [best[1]]
         path.append(dict(int4=list(cur), val_ptq=best[0][0]))
-        print(f"[study] greedy: INT4 layers {cur} val(PTQ) {best[0][0]:.4f}", flush=True)
+        print(f"[study s{seed}] greedy: INT4 layers {cur} val(PTQ) {best[0][0]:.4f}", flush=True)
     mixed = []
     for st in path:
         cfg = st["int4"]
         modes = ["4" if k in cfg else "8" for k in range(nL)]
         tag = "mixed_" + ("".join(str(k) for k in sorted(cfg)) or "none")
-        m = tv.get_qat(arch, tag, [modes], q0, a.qsteps)
+        m = tv.get_qat(arch, tag, [modes], q0, a.qsteps, seed=qseed, ckpt_dir=cdir)
         Qm = comp.compile(m, modes, tag, int4_idx=cfg)
         L = {k: logits(Qm, Xq[k]) for k in Xq}
         vacc = float((np.argmax(logits(Qm, Xvq), 1) == yv).mean())
-        mixed.append(dict(int4=sorted(cfg), val_acc=vacc, acc={k: float((np.argmax(L[k], 1) == y).mean()) for k in L},
+        vnacc = float((np.argmax(logits(Qm, Xvnq), 1) == yvn).mean())
+        mixed.append(dict(int4=sorted(cfg), val_acc=vacc, val_noisy_acc=vnacc,
+                          acc={k: float((np.argmax(L[k], 1) == y).mean()) for k in L},
                           E={en: static_energy(Qm, E) for en, E in ENERGY.items()}))
-        print(f"[study] mixed {cfg}: test {mixed[-1]['acc']}", flush=True)
+        print(f"[study s{seed}] mixed {cfg}: test {mixed[-1]['acc']}", flush=True)
+
+    # ---------------- distribution-shift protocol (tune on noisy/val, eval on hard) ----------------
+    E8_sky = stat["INT8"]["E"]["sky130"]
+    cands = [dict(name="INT8", int4=[], val_acc=stat["INT8"]["val_acc"],
+                  val_noisy_acc=stat["INT8"]["val_noisy_acc"],
+                  hard_acc=stat["INT8"]["acc"]["hard"], E_rel=1.0)]
+    cands += [dict(name=f"mixed_{m['int4']}", int4=m["int4"], val_acc=m["val_acc"],
+                   val_noisy_acc=m["val_noisy_acc"],
+                   hard_acc=m["acc"]["hard"], E_rel=m["E"]["sky130"] / E8_sky)
+              for m in mixed]
+    cands.append(dict(name="INT4", int4=list(range(nL)), val_acc=stat["INT4"]["val_acc"],
+                      val_noisy_acc=stat["INT4"]["val_noisy_acc"],
+                      hard_acc=stat["INT4"]["acc"]["hard"], E_rel=stat["INT4"]["E"]["sky130"] / E8_sky))
+    dist_shift = {}
+    for vkey in ("val_acc", "val_noisy_acc"):
+        v_ref = stat["INT8"][vkey]
+        picks = {}
+        for eps_nm, eps in (("eq_int8", 0.0), ("m025", 0.0025), ("m100", 0.01)):
+            ok = [c for c in cands if c[vkey] >= v_ref - eps - 1e-12]
+            best = min(ok, key=lambda c: c["E_rel"]) if ok else cands[0]
+            picks[eps_nm] = best
+        dist_shift[vkey] = picks
 
     # ---------------- cascades ----------------
     thresholds = list(range(0, 40, 1)) + list(range(40, 128, 8)) + [1 << 20]
@@ -342,12 +376,15 @@ def main():
         for kk in casc[k]:
             casc[k][kk].pop("_ev", None)
 
-    R.update(static=stat, mixed=mixed, greedy_path=path, cascade=casc, two_model=two, policy=pol,
+    R.update(static=stat, mixed=mixed, greedy_path=path, dist_shift=dist_shift,
+             cascade=casc, two_model=two, policy=pol,
              policy_model=best_key, seconds=time.time() - t0)
-    with open(os.path.join(HERE, f"results_{arch}.json"), "w") as f:
+    out_name = f"results_{arch}.json" if seed == 0 else f"results_{arch}_s{seed}.json"
+    with open(os.path.join(HERE, out_name), "w") as f:
         json.dump(R, f, indent=1)
-    plots(R)
-    print(f"[study] done in {R['seconds']:.0f}s")
+    if seed == 0:
+        plots(R)
+    print(f"[study s{seed}] done in {R['seconds']:.0f}s")
 
 
 # ---------------------------------------------------------------------------------------------

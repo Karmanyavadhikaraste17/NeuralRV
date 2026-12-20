@@ -1,16 +1,18 @@
 # DS-CNN keyword spotting (MLPerf Tiny KWS architecture) - status
 
-**No real-data accuracy yet.** Google Speech Commands v0.02 could not be downloaded from the build machine:
-`download.tensorflow.org` / `storage.googleapis.com` and the Hugging Face mirror are blocked by the network
-policy (HTTP 403). `train.py` (MFCC 49x10 front end, 12 classes, standard validation/testing lists) is ready;
-on a machine with internet run
+**Real-data Speech Commands v0.02 results added (`runs/full_20261220/RESULTS_real.md`).** Trained 30 epochs via `models/kws_dscnn/run_kws_pc.py` on Windows 11 (Python 3.12.8, PyTorch 2.5.1+cu121): train 81,918 (incl. 1 augmented copy per clip), val 5,055, test 5,688 (official `testing_list.txt`, 12 classes, MFCC 49x10 front end).
 
-```sh
-python models/kws_dscnn/train.py --data-dir ~/speech_commands   # downloads 2.3 GB if missing
-```
+| model | params | MACs | float test | INT8 test (golden) | W4A8 test | cascade cheap-only | cascade full |
+|---|---|---|---|---|---|---|---|
+| `dscnn64` | 22,604 | 2,656,768 | 94.06% | 94.06% | 93.16% | 92.60% | 94.07% |
+| `dscnn32` | 7,212 | 816,384 | 92.65% | 92.53% | 89.45% | 91.10% | 92.50% |
+
+Bit-plane partial-sum-reuse cascade sweep (`n=3,000` test clips; energy = MAC energy only from SKY130 v2.1 per-MAC **estimates**, not measurements):
+- **`dscnn64`** (static INT8 `38.04 uJ`, static W4 `24.26 uJ`): at `thr=24` (`11.7%` escalation) **94.03%** at **27.80 uJ** (`0.73x` static INT8); at `thr=32` (`15.8%` escalation) **94.13%** at **29.05 uJ** (`0.76x` static INT8). Fixes the `-0.90 pp` W4A8 drop with `<16%` escalation.
+- **`dscnn32`** (static INT8 `11.69 uJ`, static W4 `8.24 uJ`): at `thr=24` (`13.7%` escalation) **92.40%** at **9.38 uJ** (`0.80x` static INT8, `+2.95 pp` over W4A8 `89.45%`); at `thr=64` (`42.3%` escalation) **92.50%** at **11.78 uJ**.
 
 Literature reference for this architecture (DS-CNN-S, Zhang et al. "Hello Edge" 2017; MLPerf Tiny v1.x
-reference): ~94-95 % float, ~91-92 % int8 top-1 on the 12-class test set. These are **not** our numbers.
+reference): ~94-95 % float, ~91-92 % int8 top-1 on the 12-class test set (for comparison only).
 
 ## Build / bit-exactness / size (random weights, `build_test.py`)
 
