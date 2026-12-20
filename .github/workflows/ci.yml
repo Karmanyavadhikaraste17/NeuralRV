@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/**']
   pull_request:
   workflow_dispatch:
 
@@ -37,6 +37,14 @@ jobs:
 
       - name: Run regression
         run: ./run_all_tests.sh --quick
+
+      - name: Verify nrv_sys_demo on NPU v2.1 RTL and LiteX build
+        run: |
+          make -s -C sdk TARGET=litex BOARD=sim APP=examples/nrv_sys_demo
+          make -s -C sdk APP=examples/nrv_sys_demo
+          NRV_NPU_V2=1 bash sdk/sim/run_example.sh sdk/build/nrv_sys_demo/nrv_sys_demo.imem.hex 5000000 | tee build/test_all/nrv_sys_npu_v2.log
+          grep -q "hw=NPU_V2_1" build/test_all/nrv_sys_npu_v2.log
+          grep -q "NRV_SYS DEMO PASSED" build/test_all/nrv_sys_npu_v2.log
 
       - name: Print failing logs
         if: failure()

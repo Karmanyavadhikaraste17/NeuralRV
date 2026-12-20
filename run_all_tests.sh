@@ -138,6 +138,13 @@ run tools "$LOG/tools.log" "$PY" scripts/test_tools.py
 [ $RC -eq 0 ] && r=PASS || r=FAIL
 add tools $r "$(grep -c '^PASS' "$LOG/tools.log") checks (DMEM lanes, MIF updater, energy tools)" "$DT"
 
+# ---------------------------------------------------------------- 9 nrv_sys C library
+if command -v gcc >/dev/null 2>&1 || command -v clang >/dev/null 2>&1; then
+  run nrv_sys "$LOG/nrv_sys.log" "$PY" sw/nrv_sys/tests/test_nrv_sys.py
+  [ $RC -eq 0 ] && grep -q "ALL NRV_SYS HOST TESTS PASSED" "$LOG/nrv_sys.log" && r=PASS || r=FAIL
+  add nrv_sys $r "4 hardware profiles (strict bounds, tiling, GEMM/FIR/Conv2D/NN)" "$DT"
+else add nrv_sys SKIP "no host C compiler (gcc/clang) found" 0; fi
+
 # ---------------------------------------------------------------- optional long ML run
 if [ $LONG -eq 1 ] && riscv_gcc >/dev/null; then
   t0=$(date +%s)

@@ -26,6 +26,7 @@ TESTS=(
  "hw_selftest||3000000|+uart_in=0123456789ABCDEF|HW SELFTEST PASSED"
  "pmu_wfi_selftest||3000000|+pmu_report|PMU WFI SELFTEST PASSED"
  "sensors_selftest||8000000||SENSORS SELFTEST PASSED"
+ "nrv_sys_demo||5000000||NRV_SYS DEMO PASSED"
 )
 for t in "${TESTS[@]}"; do
   IFS='|' read -r label cflags cycles args pat <<< "$t"
@@ -101,6 +102,14 @@ if [ "${SKIP_NPU_V2:-0}" != 1 ]; then
      grep -q "VMM DEMO PASSED" "$LOG/$name.log"; then
     echo "PASS  $name (SoC built with NRV_NPU_V2)"
   else echo "FAIL  $name (see $LOG/$name.log)"; fail=$((fail+1)); fi
+
+  name=nrv_sys_demo
+  if make -s -C "$SDK" APP="examples/$name" BUILD_ROOT="$B" > "$LOG/$name-v2.build" 2>&1 && \
+     NRV_NPU_V2=1 bash "$HERE/run_example.sh" "$B/$name/$name.imem.hex" 5000000 > "$LOG/$name-v2.log" 2>&1 && \
+     grep -q "hw=NPU_V2_1" "$LOG/$name-v2.log" && \
+     grep -q "NRV_SYS DEMO PASSED" "$LOG/$name-v2.log"; then
+    echo "PASS  $name (SoC built with NRV_NPU_V2, runtime auto-discovery)"
+  else echo "FAIL  $name NRV_NPU_V2 (see $LOG/$name-v2.log)"; fail=$((fail+1)); fi
 fi
 
 # bootloader v2: stream a random payload with flash_uart.py --emit, expect CRC 'O'
