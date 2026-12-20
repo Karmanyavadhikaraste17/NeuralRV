@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in the RTL, SDK, compiler or flow does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        make -C sdk APP=examples/blink sim
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [RTL / simulation, NPU v2, C SDK / Arduino, nrvc compiler, LiteX platform, FPGA (Quartus), ASIC / Tiny Tapeout, Models / training, Documentation]
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: OS, and the tool versions printed at the end of ./run_all_tests.sh
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The relevant part of build/test_all/<suite>.log
+      render: text

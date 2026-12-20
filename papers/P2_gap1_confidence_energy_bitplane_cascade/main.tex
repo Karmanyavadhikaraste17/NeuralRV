@@ -252,10 +252,11 @@ below static INT4.
 \begin{table}[t]
 \centering
 \caption{Iso-accuracy energy on \emph{hard} CWRU across 3 seeds (relative to static INT8, SKY130
-per-MAC estimate\tPL; \texttt{models/flagship\_study/MULTISEED\_SUMMARY.md}). Shown as seeds reaching target: mean$\pm$sd (n.r. = 0/3).}
+per-MAC estimate\tPL; \texttt{models/\allowbreak flagship\_study/\allowbreak MULTISEED\_SUMMARY.md}). Shown as seeds reaching target: mean$\pm$sd (n.r. = 0/3).}
 \label{tab:iso}
 \footnotesize
 \setlength{\tabcolsep}{2pt}
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{@{}lcccc@{}}
 \toprule
 & \multicolumn{2}{c}{base (86.82$\pm$0.45\%)} & \multicolumn{2}{c}{small (84.09$\pm$0.30\%)} \\
@@ -272,7 +273,7 @@ method & $=$INT8 & $-$0.25 & $=$INT8 & $-$0.25 \\
 \bottomrule
 \multicolumn{5}{@{}l}{\scriptsize $^\dagger$1.5$\times$ weight storage.
 $^\ddagger$Only 1/3 seeds preserves full INT8 accuracy on noisy/hard; acts like INT4.}
-\end{tabular}
+\end{tabular}}
 \end{table}
 
 \textbf{Hard data (3 seeds): reuse holds on \emph{small}, mixed on \emph{base}.} Across 3 training
@@ -337,7 +338,7 @@ reaches 94.13\% at 29.05\,\textmu J (15.8\% escalation, 0.76$\times$). On DS-CNN
 escalates 13.7\% to reach 92.40\% (+2.95\,pp over W4A8) at 9.38\,\textmu J (0.80$\times$ INT8's
 11.69\,\textmu J). Unlike CWRU, KWS therefore exhibits an actual accuracy--energy gain from dynamic
 escalation; however, its 25$\times$5$\times$64 reuse tensor needs a 32\,KB int32 partial-sum buffer,
-targeting the LiteX/VexRiscv SoC rather than tiny microcontroller SRAM.
+targeting the LiteX/VexRiscv SoC rather than tiny microcontroller SRAM. Two caveats apply: these energies count MAC energy only, not the partial-sum buffer traffic, and a per-layer static mixed-precision baseline (the strongest baseline on CWRU) and a paired significance test on the same clips are still to be run for KWS.
 
 \subsection{On the SoC}
 In the full-SoC simulation (5-stage RV32IM at 25\,MHz, ADXL345 over I$^2$C, \emph{small} BP model, energy

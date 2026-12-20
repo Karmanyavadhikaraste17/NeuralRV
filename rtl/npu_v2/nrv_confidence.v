@@ -20,11 +20,18 @@
 //                decision takes priority over the automatic decrement.
 // Clocking:      under `NRV_ASIC the unit runs on an ICG clock enabled only by
 //                in_valid | cfg_we | dec_valid (no clock while idle).
+// DEC_PIPE=1:    the final top-1/top-2 pair is registered and the margin,
+//                threshold compare, escalation and budget update happen one
+//                cycle later (dec_valid +1 cycle, same values). Used by the
+//                Tiny Tapeout slice to cut the in_data -> budget path; the SoC
+//                build keeps DEC_PIPE=0.
 // =============================================================================
 `timescale 1ns / 1ps
 `default_nettype none
 
-module nrv_confidence (
+module nrv_confidence #(
+    parameter integer DEC_PIPE = 0
+) (
     input  wire         clk,
     input  wire         rst_n,
     // policy register write port
@@ -68,15 +75,25 @@ module nrv_confidence (
             n1 = t1; n2 = t2; ni1 = i1;
         end
     end
-    wire [32:0] diff   = {n1[31], n1} - {n2[31], n2};   // >= 0, fits in 32 bits
+    // DEC_PIPE: registered final pair (fn1, fn2, fni1, fesc), decision one cycle later
+    reg  signed [31:0] fn1, fn2;
+    reg  [15:0]        fni1;
+    reg                fesc, fpend;
+    wire               pipe     = (DEC_PIPE != 0);
+    wire               dec_fire = pipe ? fpend : (in_valid & in_last);
+    wire signed [31:0] dn1  = pipe ? fn1  : n1;
+    wire signed [31:0] dn2  = pipe ? fn2  : n2;
+    wire [15:0]        dni1 = pipe ? fni1 : ni1;
+    wire               desc = pipe ? fesc : esc_en;
+    wire [32:0] diff   = {dn1[31], dn1} - {dn2[31], dn2};   // >= 0, fits in 32 bits
     wire [31:0] mrg    = diff[31:0];
     wire        ex     = (mrg >= threshold);
-    wire        esc    = ~ex & esc_en & (budget >= min_level);
+    wire        esc    = ~ex & desc & (budget >= min_level);
     wire [31:0] bud_dec = (budget >= esc_cost) ? (budget - esc_cost) : 32'd0;
 
     wire fclk;
 `ifdef NRV_ASIC
-    nrv_icg u_icg (.clk(clk), .en(in_valid | cfg_we | dec_valid), .test_en(1'b0), .gclk(fclk));
+    nrv_icg u_icg (.clk(clk), .en(in_valid | cfg_we | dec_valid | fpend), .test_en(1'b0), .gclk(fclk));
 `else
     assign fclk = clk;
 `endif
@@ -84,28 +101,35 @@ module nrv_confidence (
     always @(posedge fclk or negedge rst_n) begin
         if (!rst_n) begin
             first <= 1'b1; t1 <= 32'sd0; t2 <= 32'sd0; i1 <= 16'd0; cnt <= 16'd0;
+            fn1 <= 32'sd0; fn2 <= 32'sd0; fni1 <= 16'd0; fesc <= 1'b0; fpend <= 1'b0;
             dec_valid <= 1'b0; exit_flag <= 1'b0; escalate <= 1'b0;
             margin <= 32'd0; top1_idx <= 16'd0; top1_val <= 32'd0; top2_val <= 32'd0;
             threshold <= 32'd0; budget <= 32'd0; min_level <= 32'd0; esc_cost <= 32'd0;
         end else begin
             dec_valid <= 1'b0;
+            fpend     <= pipe & in_valid & in_last;
             if (in_valid) begin
                 t1 <= n1; t2 <= n2; i1 <= ni1;
                 if (in_last) begin
                     first     <= 1'b1;
                     cnt       <= 16'd0;
-                    dec_valid <= 1'b1;
-                    exit_flag <= ex;
-                    escalate  <= esc;
-                    margin    <= mrg;
-                    top1_idx  <= ni1;
-                    top1_val  <= n1;
-                    top2_val  <= n2;
-                    if (esc) budget <= bud_dec;
+                    if (pipe) begin
+                        fn1 <= n1; fn2 <= n2; fni1 <= ni1; fesc <= esc_en;
+                    end
                 end else begin
                     first <= 1'b0;
                     cnt   <= (first ? 16'd0 : cnt) + 16'd1;
                 end
+            end
+            if (dec_fire) begin
+                dec_valid <= 1'b1;
+                exit_flag <= ex;
+                escalate  <= esc;
+                margin    <= mrg;
+                top1_idx  <= dni1;
+                top1_val  <= dn1;
+                top2_val  <= dn2;
+                if (esc) budget <= bud_dec;
             end
             if (cfg_we) begin
                 case (cfg_addr)

@@ -36,7 +36,7 @@ package** (`tt_submission/`).
 | energy level | – | 16-bit register (firmware, e.g. INA226) **or** `uio[3:2]` comparator pins (2-FF synchronised), selected by `BPCFG.LVL_SRC` |
 | read map | | `0x29` DECISION `{valid, phase, code}`, `0x2A` BPCFG, `0x2B` ELVL pins, `0x40/0x44/0x48` counters, `0x4C/0x50` levels, INFO = `{0x21, FEATURES, N, 2N}` |
 | BENCH | W8A8 / W4A8 | unchanged; also runs **inside BP hi and lo passes**, for silicon energy of the cheap and the escalation pass |
-| `nrv_requant_mc` | 8-cycle, all-reset | 9 cycles: **product registered before the 64-bit Horner add**, reset-less datapath, ICG while idle |
+| `nrv_requant_mc` | 8-cycle, all-reset | 14 cycles (v2.1b): **product registered before the Horner add, every 64-bit add split into two 32-bit halves, M0 byte select registered**, reset-less datapath, ICG while idle |
 | SDC | LibreLane generic (rst_n false path missing) | `nrv_tt.sdc`: base SDC + **false paths for `rst_n`, `ui_in`, `uio_in`, `ena`** |
 | flow config | generic die and IO | **TT template `config.json`** + TT user config (8x2 DIE_AREA, `tt_block_8x2_pg.def`, VPWR/VGND, met4), project additions in the editable section |
 | antenna | 1 residual net | port diodes (`DIODE_ON_PORTS=in`), GRT/DRT repair margin 15 %, 5 GRT iterations |
@@ -123,6 +123,25 @@ Fmax is estimated as `1 / (T − WS)`.
 * The LibreLane mid-PnR tt STA after the post-CTS resizer agrees: +6.74 ns.
 * LibreLane's sign-off gate (`TIMING_VIOLATION_CORNERS = *tt*`) only fails on tt
   violations, so the ss miss does not stop the TT flow.
+
+**v2.1b timing closure (20 Dec 2026).** Three RTL changes, each re-hardened to global routing
+with the same flow and SDC (`scripts/run_tt.py <tag> --to OpenROAD.GlobalRouting`, then
+`scripts/sta_corners.tcl` on the GRT database, placement-estimated RC, 20 ns):
+
+| build | change | ss WS @20 ns | tt WS @20 ns | ss-corner Fmax | worst ss path |
+|---|---|---:|---:|---:|---|
+| v2.1 | (as below) | −5.13 ns | +6.76 ns | ≈ 40 MHz | `rq_q` → confidence → `budget` |
+| + register | `cf_*_r` between requantiser and confidence (wrapper) | −3.90 ns | +7.26 ns | ≈ 42 MHz | 64-bit Horner add in `nrv_requant_mc` |
+| + split adds | 64-bit adds as two 32-bit halves (+5 cycles) | −3.00 ns | +7.88 ns | ≈ 43 MHz | in_data → top-2 → margin → budget |
+| **+ DEC_PIPE, byte reg** | `nrv_confidence #(.DEC_PIPE(1))`; M0 byte select registered | **−0.52 ns** | **+8.90 ns** | **≈ 49 MHz** | the 32x9 multiplier alone |
+
+Checks after every step: Verilator `-Wall` lint clean; `test/tb_requant_mc.v` 1,000,000 vectors
+bit-exact against `nrv_requant`; `DEC_PIPE=1` vs `DEC_PIPE=0` on 40,000 random vectors (same
+decisions, margins and budgets, one cycle later); the cocotb test with 200 + 200 jobs per seed;
+`rtl/npu_v2` keeps `DEC_PIPE=0`, and its 38-test suite and the RTL regression still pass. The gate-level cocotb test (`make GATES=yes`) passes on the post-CTS netlist of the last build.
+Utilisation 83.8 %, 28,356 instances, global-route congestion 6/3 overflow (as before).
+The ss corner now misses 50 MHz by 0.5 ns; any clock up to about 48 MHz (the RP2040 sets it)
+meets all three corners. Final numbers come from the GDS action's routed sign-off.
 
 **Critical path moved.** The v2.0 critical paths were the core's bit-split recombination
 and the `nrv_requant_mc` multiply step. In v2.1 both are pipelined. The worst path is now
@@ -284,7 +303,7 @@ before submitting.**
 | 9 | antenna | port diodes + 15 % repair margin; **final count not reached here: open item** |
 | 10 | max slew / cap | reviewed: 0 / 0 at tt post-GRT with 30 % / 20 % repair margins (v2.0: 431 / 48); re-check on the final run |
 | 11 | GDS action (TT's pinned LibreLane 3.0.17 + PDK), precheck, GL-test and viewer actions green | **TODO on GitHub**. Expect a long detailed route at ~82 % utilization: about 1.5–2.5 h on 2 cores here |
-| 12 | timing: tt corner meets 50 MHz with margin; ss corner does not (§3) | accepted for TT (the RP2040 sets the clock; use ≤ 40 MHz for margin) or add the requant→confidence register |
+| 12 | timing: tt corner meets 50 MHz with margin; ss corner does not (§3) | **v2.1b: ss −0.52 ns at 50 MHz post-GRT** (was −5.13 ns); use ≤ 48 MHz for ss margin; confirm on the routed sign-off |
 | 13 | buy 16 tiles (8x2) on the shuttle; check the per-tile price | **TODO** |
 | 14 | optional: verify the TT mux clock limit (~66 MHz) and the demo-board MicroPython SDK API used in `docs/info.md` | TODO |
 

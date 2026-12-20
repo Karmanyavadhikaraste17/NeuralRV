@@ -510,7 +510,7 @@ module tt_um_neuralrv_vmm (
             if (cf_valid_w) cf_data_r <= cf_data_w;
         end
     end
-    nrv_confidence u_conf (
+    nrv_confidence #(.DEC_PIPE(1)) u_conf (
         .clk(clk), .rst_n(rstn),
         .cfg_we(pol_we), .cfg_addr(pol_addr), .cfg_wdata(pol_data),
         .threshold(c_thr), .budget(c_bud), .min_level(c_min), .esc_cost(c_cost),

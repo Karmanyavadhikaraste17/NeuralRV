@@ -332,7 +332,10 @@ def compile_and_eval(m, mu, sd, data, out_dir, tag, n_cascade_eval, c_checks):
                           margin_hist=np.histogram(margins, bins=[-1, 0, 2, 4, 8, 16, 32, 64, 128, 1 << 20])[0].tolist())
     log(f"{tag} cascade: cheap-only {cheap_ok.mean()*100:.2f}%  full {full_ok.mean()*100:.2f}%  (n={len(idx)})")
     # test vectors for the SoC/firmware (first 64 test clips)
-    np.savez_compressed(os.path.join(out_dir, f"{tag}_testvec64.npz"), X=Xte[:64], y=yte[:64], mu=mu, sd=sd)
+    # (class-balanced: the official test list is sorted by word, so its first clips are all "unknown")
+    tv = np.concatenate([np.random.default_rng(2026).permutation(np.flatnonzero(yte == c))[:6]
+                         for c in range(int(yte.max()) + 1)])[:64]
+    np.savez_compressed(os.path.join(out_dir, f"{tag}_testvec64.npz"), X=Xte[tv], y=yte[tv], idx=tv, mu=mu, sd=sd)
     if c_checks:
         if shutil.which("riscv-none-elf-gcc") and not shutil.which(common.RV_CC):   # xPack toolchain (Windows)
             common.RV_CC = "riscv-none-elf-gcc"

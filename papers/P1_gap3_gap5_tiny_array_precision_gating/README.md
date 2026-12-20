@@ -1,7 +1,7 @@
 # P1: Where precision scaling and zero gating stop paying on a 4x4 INT8 NPU (Gaps 3 + 5)
 
 **Target:** AICAS 2027, paper deadline **13 Apr 2027** (verified in the IEEE CASS CFP, see
-`docs/research/NeuralRV research gaps verified.md`). Fallback: APCCAS 2027, 27 Apr 2027.
+`docs/research/research-gaps-verified.md`). Fallback: APCCAS 2027, 27 Apr 2027.
 Format: IEEE conference, 4 pages (`IEEEtran`, `conference` option). The current draft compiles to
 4 pages including references.
 

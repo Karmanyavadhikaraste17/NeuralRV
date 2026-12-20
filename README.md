@@ -1,155 +1,208 @@
 <div align="center">
 
-# NeuralRV: Full-Stack Edge AI SoC (student project)
-**A from-scratch RISC-V SoC with a small INT8 NPU, built step by step: single-cycle -> pipeline -> caches -> AXI4 bus -> NPU -> DMA -> C/Python toolchain**
+# NeuralRV
 
-![Verilog](https://img.shields.io/badge/Language-Verilog-blue.svg)
-![Arch](https://img.shields.io/badge/CPU-RV32IM__Zicsr_5--stage-red.svg)
-![NPU](https://img.shields.io/badge/NPU-4x4_INT8_(4_MAC%2Fcycle)-green.svg)
-![FPGA](https://img.shields.io/badge/FPGA-DE2--115_Cyclone_IV-orange.svg)
-![Tests](https://img.shields.io/badge/run__all__tests-7%2F7_suites_pass-brightgreen.svg)
+**An open RISC-V edge-AI system-on-chip with a confidence- and energy-adaptive neural accelerator,
+from Verilog to C SDK to a Tiny Tapeout ASIC slice.**
+
+[![CI](https://github.com/<github-user>/NeuralRV/actions/workflows/ci.yml/badge.svg)](https://github.com/<github-user>/NeuralRV/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+![ISA](https://img.shields.io/badge/ISA-RV32IM__Zicsr-informational)
+![FPGA](https://img.shields.io/badge/FPGA-DE2--115%20(Cyclone%20IV%20E)-orange)
+![ASIC](https://img.shields.io/badge/ASIC-SKY130%20Tiny%20Tapeout-success)
+
+[Overview](#overview) · [Results](#key-results) · [Quick start](#quick-start) ·
+[Repository map](#repository-map) · [Status](#project-status) · [Papers](#papers) · [Cite](#citing-neuralrv)
 
 </div>
 
 ---
 
-## Start here (updated 19 Dec 2026)
+## Overview
 
-**Run everything:** `./run_all_tests.sh` (Linux / WSL / Git-Bash; ~8 min; skips what
-your PC lacks). Latest results, cycle counts and tool versions: **[`TESTING.md`](TESTING.md)**.
+NeuralRV is a complete hardware/software stack for always-on machine learning on small
+devices. You write plain C, as on an Arduino or ESP32, and the same program drives GPIO, UART,
+sensors and a neural accelerator on the FPGA, in simulation or on a LiteX/VexRiscv SoC.
 
-| Folder / file | One-line purpose |
-|---|---|
-| [`rtl/`](rtl/) | Verilog of the SoC: 5-stage RV32IM_Zicsr cores, block-RAM L1 caches, AXI4 bus, legacy 4x4 INT8 NPU, DMA, GPIO/UART/timer(+interrupt block)/7-seg |
-| [`rtl/npu_v2/`](rtl/npu_v2/README.md) | Confidence/energy-adaptive VMM (W4A8 cheap pass -> hardware margin -> W8A8 escalation, zero-skip, counters); drop-in for slot 4 with `` `define NRV_NPU_V2 `` |
-| [`sdk/`](sdk/README.md) | **Write C like on an Arduino/ESP32**: startup, linker script, drivers (`nrv_gpio/uart/timer/irq/npu/vmm/dma`), printf, 11 examples, `make APP=... sim / flash-jtag` |
-| [`arduino/`](arduino/README.md) | Arduino IDE / arduino-cli board package (`pinMode`, `digitalWrite`, `Serial`, ...) built on the SDK |
-| [`compiler/`](compiler/README.md) + `neuralrv_compiler.py` | `nrvc`: ONNX -> INT8 (TFLite-exact requant) -> C for `sw/nrv_nn`, plus a bit-exact numpy golden model |
-| [`models/`](models/) | Trained models + their compiled C: DHT11 anomaly MLP, bearing-fault 1-D CNN with early exit (vibration), KWS DS-CNN |
-| [`sw/`](sw/) | `nrv_nn` INT8 kernel library (CPU + NPU paths), legacy HAL, `compiled_model.c`, bootloader |
-| [`sim/`](sim/) | RTL unit/SoC testbenches (`sim/fw` self-test firmware); [`sim/npu_v2/`](sim/npu_v2/RESULTS.md) NPU v2 verification + energy evidence |
-| [`scripts/`](scripts/) | `run_regression.sh` (RTL), `yosys_report.py` (area/logic depth), firmware build helpers |
-| [`litex/`](litex/README.md) | Same INT8 datapath on VexRiscv + LiteX: tight (CFU) vs loose (MMIO) coupling study, DE2-115/Arty targets |
-| [`asic/`](asic/) | ASIC (open PDK) flow for the accelerator - see its own README |
-| [`synth/`](synth/) | Quartus project for the DE2-115 (`NeuralRV_DE2_115.qpf/.qsf/.sdc`) |
-| [`docs/`](docs/) | `MEMORY_MAP` (single source of truth), `RTL_FIXES`, `TIMING_REPORT`, `AREA_REPORT`, `BOARD_STEPS_QUARTUS`, `reports/` |
-| [`tools/`](tools/) | `flash_uart.py` (UART loader), `verify_requirements.py` (older checker) |
-| [`legacy/`](legacy/README.md) | Old one-off scripts kept for history (not used) |
-| `CONTRACTS.md` | Bit-exact integer math / weight-format / early-exit contracts every layer follows |
+The research contribution is the **NPU v2.1 adaptive vector-matrix unit**. Every layer first
+runs a cheap 4-bit pass. A hardware confidence unit then decides whether to stop, to escalate to
+full 8-bit precision, or to skip work, based on the top-1/top-2 margin and the current
+energy level. Escalation reuses the cheap pass's partial sums (bit-plane weights,
+`w = 16·hi + lo`), so the 8-bit result costs only the extra low-nibble MACs and is
+**bit-identical to a standard INT8 (W8A8) layer**.
 
-### What to do on your Windows PC
-
-1. **Tools:** Quartus Prime Lite 24.1 (Cyclone IV E), xPack `riscv-none-elf-gcc`
-   (add its `bin` to PATH), Python 3 (+ `pip install numpy onnx onnxruntime torch`
-   for the compiler), Git-Bash or WSL2 (for the `.sh` scripts; Icarus/Verilator in
-   WSL for simulation), optionally Arduino IDE 2 / arduino-cli.
-2. **Check the repo on your PC:** `./run_all_tests.sh` in WSL (or at least
-   `make -C sdk APP=examples/hello_printf` in Git-Bash to prove the toolchain).
-3. **FPGA build:** follow [`docs/BOARD_STEPS_QUARTUS.md`](docs/BOARD_STEPS_QUARTUS.md):
-   `scripts/build_sim_fw.sh build/fw`, open `synth/NeuralRV_DE2_115.qpf`, compile
-   (25 MHz PLL), read *Fitter > RAM Summary* (caches must be M9K) and the setup
-   slack, program over USB-Blaster, expect `NRV OK` on the serial port.
-4. **Your own C program:** `make -C sdk APP=examples/blink flash-jtag`
-   (`printf` -> RS-232 115200 8N1). Start from any folder in `sdk/examples/`.
-5. **Arduino:** copy `arduino/hardware` into your sketchbook `hardware/` folder
-   (details in `arduino/README.md`), board "NeuralRV DE2-115", upload = JTAG.
-6. **NPU v2 on the board (optional):** uncomment `VERILOG_MACRO "NRV_NPU_V2=1"` in the
-   .qsf, recompile, flash `sdk/examples/vmm_adaptive_demo`.
-7. Quartus fit/timing/PowerPlay numbers (19 Dec 2026) are in `docs/BOARD_STEPS_QUARTUS.md`.
-   Still to record there: the board test and a **measured** power
-   (INA226 kit, `docs/ENERGY_METHOD.md`).
-
----
-
-## Status as of Dec 2026
-
-I built NeuralRV one block at a time as I learned each topic. In December 2026 the
-whole tree went through an honest audit: an open-source regression was added,
-real bugs were fixed, and every number in the docs was checked against the RTL.
-This table is the current truth; anything not in it should be treated as a goal,
-not a result.
-
-| Item | Status | Evidence |
-|---|---|---|
-| RV32IM_Zicsr 5-stage pipeline (forwarding, load-use stall, M-mode traps) | **Works in simulation** | `sim/fw/soc_smoke.c` T1/T7 via `scripts/run_regression.sh` |
-| Dual core | Two harts instantiated; **no coherence**, hart 1 must be parked via `mhartid` (added Dec 2026) | `docs/MEMORY_MAP.md` §2 |
-| L1 I/D caches (2-way, write-through D) | Work in simulation; I-cache refill bug fixed; **tag/data arrays now block-RAM inferable** (SoC flip-flops 24.8k -> 5.4k in Yosys, 19 Dec 2026) | `docs/RTL_FIXES.md` E6 |
-| Interrupts / traps | **Precise** interrupts (fixed 19 Dec 2026), illegal-instruction trap, NPU + DMA done interrupts via a small interrupt block at 0x8000_2100 | `sdk/examples/hw_selftest`, `timer_interrupt` |
-| C SDK + Arduino core | Works in full-SoC simulation: 11 examples incl. interrupts, NPU, DMA, trained models; Arduino `Blink`/`SerialEcho` build and run | `sdk/sim/run_all.sh`, `TESTING.md` |
-| End-to-end ML on the SoC | DHT anomaly MLP bit-exact vs golden model: **10.4 k cycles/inference CPU, 30.9 k on the legacy NPU**; bearing-fault CNN with early exit: **5.6 M cycles exited / 15.3 M full (CPU)** | `TESTING.md` |
-| NPU v2 (adaptive VMM) | Verified stand-alone (25/25) and **in the full SoC** (`NRV_NPU_V2`): W4A8 exit layer + automatic W8A8 escalation under an energy budget, decisions bit-exact | `sdk/examples/vmm_adaptive_demo` |
-| NPU | **4x4 INT8 weight-stationary array, 4 MAC/cycle** (row-parallel, column-serial), bias + ReLU. Not 16x16. Control logic rewritten; 200 random GEMVs bit-exact | `sim/tb_axi4_npu_double_buffer.v` |
-| NPU peak throughput | 4 MAC/cycle x 2 ops x f = **0.10 GOPS @ 12.5 MHz, 0.20 GOPS @ 25 MHz** (theoretical; per-tile overhead not included) | `docs/TIMING_REPORT.md` §4 |
-| Measured NPU speed-up (16x16 INT8 GEMV, C driver over MMIO) | **0.73x - the NPU path is currently *slower* than plain RV32IM code** (4368 vs 3174 cycles). Only 112 of 4368 cycles are MAC cycles; the rest is CPU <-> NPU data movement | `build/regress/tb_soc_top_pipeline.log` |
-| DMA (MMIO @ 0x8000_6000, 2-D strides, bursts) | **Works in simulation** (was unreachable before: config port tied off). 64 words DMEM->NPU in 226 cycles vs ~600 cycles by CPU stores | T5/T9 |
-| AXI4 interconnect (14 slaves) | Works; ready-gating and DECERR bugs fixed | T8 |
-| L2 "MESI" cache, SD/MMC, Ethernet, SPI/QSPI, MIPI CSI-2 | **Stubs** (return `0xDEADBEEF`) | `docs/MEMORY_MAP.md` |
-| USB host | **Stub-level** (registers only, no PHY) | |
-| SDRAM controller | RTL exists but **pins are not connected** to the board top | |
-| FPGA (DE2-115) | **MEASURED, Quartus 24.1, 19 Dec 2026** (after the DMEM / NPU-RAM block-RAM inference fix; the first compile needed 527,079 LEs and did not fit): legacy NPU **15,186 LEs (13 %), 7,563 regs, 115 M9K, 24 mults**; NPU v2.0 build 20,032 LEs, 8,965 regs, 121 M9K, 40 mults | `docs/AREA_REPORT.md` §0, `docs/BOARD_STEPS_QUARTUS.md` |
-| Fmax | **MEASURED** slow 85C: legacy 52.37 MHz (25 MHz run, +12.72 ns slack) / 54.71 MHz (50 MHz run, **+1.72 ns: 50 MHz supported**); NPU v2.0 42.64 MHz (stays at 25 MHz until v2.1 PIPE_RECOMB is compiled) | `docs/TIMING_REPORT.md` §0 |
-| Power | **PowerPlay vectorless estimate** (not a measurement): 253.5 mW @25 MHz (dyn 83.6 / static 103.3 / I/O 66.6), 327.6 mW @50 MHz, NPU v2.0 265.6 mW @25 MHz. Board measurement kit (INA226 + `tools/energy`) ready, not yet run | `docs/ENERGY_METHOD.md` |
-| Low power (WFI + PMU) | **Works in simulation** (Dec 2026): WFI clock-gates the drained core (FPGA: pipeline clock enable; `NRV_ASIC`: ICG), precise wake-up (mepc = wfi+4); PMU at 0x8000_5000 with block clock enables, sleep/active counters, ENERGY_LEVEL/POLICY | `sdk/examples/pmu_wfi_selftest` (also on the `NRV_ASIC` build) |
-| Always-on vibration (flagship app) | **Works in full-SoC simulation**: ADXL345 over soft I2C -> CWRU 1-D CNN; bit-plane cascade EXIT / ESCALATE / ACCEPT_CHEAP / SKIP driven by PMU.ENERGY_LEVEL, bit-exact vs golden; NPU v2.1 BP backend | `sdk/examples/always_on_vibration` |
-| Area | Yosys generic-cell counts only (not Cyclone LEs) | `docs/AREA_REPORT.md` |
-| Previously claimed 25.6 GOPS, 94.2% MAC utilisation, 657.9x / 95.1x speed-ups, <420 mW | **Withdrawn** - they described a 16x16 design that was never built or measured | `IEEE_Case_Study_DRAFT_Edge_AI_Quantized_GEMM.md` |
-
----
-
-## What is inside
-
-### CPU (`rtl/cpu_core_pipeline.v` + `alu`, `control_unit`, `reg_file`, `imm_gen`, `mul_div_unit`, `csr`, `l1_icache`, `l1_dcache`, `branch_predictor`)
-* 5 stages IF/ID/EX/MEM/WB, full forwarding, load-use interlock, multi-cycle MUL/DIV.
-* Static not-taken branch handling (a BTB/gshare predictor exists behind `ENABLE_BRANCH_PREDICTOR`, default off).
-* M-mode CSRs incl. `mcycle`, `minstret`, `mhartid`, `misa` (counters added Dec 2026).
-* Custom-0 opcode (`0x0B`): `npu.start` (DMA kick), `npu.wait` (barrier on DMA done).
-
-### NPU (`rtl/axi4_npu_slave.v`, `rtl/npu_systolic_array.v`, `rtl/npu_local_ram.v`)
-* 2 KB dual-port SRAM split into ping-pong buffers A/B; the CPU/DMA can fill one while the engine works on the other.
-* 4-deep command queue, per-command buffer select, bias, ReLU, perf counters, IRQ pulse.
-* y = act(W·x + b) for a 4x4 INT8 tile with INT32 accumulation, 33 engine cycles per tile.
-
-### Bus and peripherals
-* 2-level AXI4 arbitration (CPU0/CPU1, then CPU/DMA/USB) and a generated 1->14 interconnect (`scripts/gen_axi4_interconnect.py`).
-* DMEM 32 KB, private 32 KB IMEM per hart, GPIO, UART (115200), 64-bit timer, 8-digit 7-segment, DMA.
-* Full map: **`docs/MEMORY_MAP.md`** (single source of truth).
-
-### Software (`sw/`, `neuralrv_compiler.py`)
-* Bare-metal C HAL (UART, GPIO, NPU, DHT11), UART bootloader, ONNX -> INT8 -> C generator.
-* Being reworked in parallel (SDK, requantisation, Arduino-style C API); see that work's own docs.
-
----
-
-## Quick start (no FPGA needed)
-
-Requirements: `iverilog` (>= 11), `verilator` (>= 5), `python3`, a RISC-V GCC
-(`riscv-none-elf-gcc` or `riscv64-unknown-elf-gcc`), optionally `yosys`.
-
-```bash
-scripts/run_regression.sh          # elaborate + lint + yosys check + 5 unit TBs + 3 firmware-driven SoC tests
-python3 scripts/yosys_report.py depth   # logic-depth ranking (timing proxy)
-python3 scripts/yosys_report.py area    # generic-cell area per module
+```mermaid
+flowchart LR
+    subgraph SoC["NeuralRV SoC (own RTL)"]
+        CPU0["RV32IM_Zicsr<br/>5-stage core x2<br/>L1 I/D caches"] --> XBAR["AXI4 crossbar<br/>15 slaves"]
+        DMA["DMA"] --> XBAR
+        XBAR --> MEM["IMEM / DMEM"]
+        XBAR --> PER["GPIO · UART · Timer<br/>7-seg · IRQ · soft I2C"]
+        XBAR --> PMU["PMU + WFI<br/>clock gating"]
+        XBAR --> NPU["NPU v2.1 adaptive VMM<br/>W4A8 → confidence → W8A8"]
+    end
+    SDK["C SDK · Arduino core"] --> CPU0
+    NRVC["nrvc compiler<br/>ONNX → INT8/INT4/bit-plane C"] --> SDK
+    NPU -. same RTL .-> TT["Tiny Tapeout<br/>SKY130 slice"]
+    NPU -. CFU / bus port .-> LITEX["LiteX + VexRiscv"]
 ```
 
-Logs land in `build/regress/`. The SoC test prints the measured GEMV cycle
-counts and data-movement costs.
+| Layer | What is in this repository |
+|---|---|
+| **CPU and SoC** | Own 5-stage RV32IM_Zicsr pipeline (two harts), block-RAM L1 caches, AXI4 crossbar, DMA, interrupts, WFI and a power-management unit |
+| **Accelerators** | Legacy 4x4 INT8 weight-stationary array; NPU v2.1 adaptive VMM with zero-skip, TFLite-exact requantiser and hardware early-exit / escalation |
+| **Software** | `nrvc` ONNX compiler with a bit-exact NumPy golden model, `nrv_nn` kernel library, C SDK with 16 examples, Arduino board package |
+| **Platforms** | Terasic DE2-115 (Quartus), Verilator/Icarus simulation, LiteX + VexRiscv (DE2-115, Arty A7, simulation) |
+| **Silicon** | SKY130 Tiny Tapeout submission (8x2 tiles) of the adaptive VMM slice |
+| **Models** | Speech Commands keyword spotting (DS-CNN), CWRU bearing-fault detection (1-D CNN), DHT11 anomaly MLP |
 
-## On the board (DE2-115, Quartus Prime 24.1 Lite)
+## Key results
 
-See **`docs/BOARD_STEPS_QUARTUS.md`**. Short version: build `build/fw/program.hex`
-with `scripts/build_sim_fw.sh build/fw`, open `synth/NeuralRV_DE2_115.qpf`,
-compile (top = `fpga_top_pipeline`, ALTPLL, 25 MHz), check timing, program,
-and look for LEDG[3:0] all on and `NRV OK` on the serial port.
+All numbers below come from files in this repository. **Energy figures are estimates** from
+post-layout SKY130 per-MAC energy or Quartus PowerPlay (vectorless); board and silicon
+measurements are still to come (see [Project status](#project-status)).
 
----
+### Keyword spotting on Google Speech Commands v0.02 (12 classes, 5,688 official test clips)
 
-## Repository layout
-See the **Start here** table at the top.
+| Model | Weights | MACs | Float | INT8 (bit-exact) | Static W4A8 | Adaptive cascade (threshold 24) |
+|---|---:|---:|---:|---:|---:|---|
+| DS-CNN-64 | 22.6 k | 2.66 M | 94.06 % | **94.06 %** | 93.16 % | **94.03 %** at **0.73x** INT8 MAC energy (11.7 % of clips escalate) |
+| DS-CNN-32 | 7.2 k | 0.82 M | 92.65 % | **92.53 %** | 89.45 % | **92.40 %** at **0.80x** INT8 MAC energy (13.7 % escalate) |
 
-## History
-The full story of how this grew (and the bugs on the way) is in
-`NEURALRV_ULTIMATE_GUIDE_AND_HISTORY.md`. The Dec 2026 audit is summarised in
-`docs/RTL_FIXES.md`.
+The cascade recovers the 4-bit accuracy loss while escalating fewer than one clip in six.
+The trained DS-CNN-32 runs on the RISC-V RTL in simulation with every logit bit-exact
+(26.8 M cycles per clip on the CPU). Details: [`models/kws_dscnn/RESULTS.md`](models/kws_dscnn/RESULTS.md).
+
+### FPGA implementation (Quartus Prime 24.1, Cyclone IV E EP4CE115)
+
+| Build | Logic elements | M9K | Fmax (slow 85 °C) | Clock used |
+|---|---:|---:|---:|---|
+| SoC + legacy NPU + WFI/PMU | 16,089 (14 %) | 115 | 57.0 MHz | **50 MHz** (+2.46 ns slack) |
+| SoC + NPU v2.1 | 23,402 (20 %) | 122 | 42.0 MHz | 25 MHz (+11.97 ns slack) |
+
+All seven Quartus runs: [`docs/QUARTUS_RESULTS.md`](docs/QUARTUS_RESULTS.md).
+
+### ASIC slice and coupling study
+
+* **SKY130 Tiny Tapeout slice (v2.0):** full RTL-to-GDS with 0 DRC and 0 LVS errors, about 60 MHz typical.
+  W4A8 costs **0.66x** the energy per MAC of W8A8 (post-layout estimate). v2.1 adds the bit-plane datapath;
+  three pipelining fixes (v2.1b) bring the slow-corner slack at 50 MHz from −5.13 ns to **−0.52 ns**
+  after global routing (typical corner +8.90 ns, about 90 MHz), with every change checked bit-exact.
+  See [`asic/README.md`](asic/README.md).
+* **Tight vs loose coupling (LiteX/VexRiscv):** a custom-instruction (CFU) port wins single-use layers by
+  1.5–4x; a DMA bus port wins re-used convolutions by 1.8–2.2x; best whole-model speed-up on CWRU is
+  **2.28x** over software. See [`litex/RESULTS_v2.md`](litex/RESULTS_v2.md).
+* **CWRU bearing faults, 3 seeds:** on the hard split (small model), partial-sum reuse reaches full INT8
+  accuracy in 3/3 seeds at **0.87 ± 0.06x** INT8 MAC energy, against 0.92x for the best static mixed-precision
+  choice; static INT4 never reaches it. The larger model shows no such gain. See
+  [`models/flagship_study/MULTISEED_SUMMARY.md`](models/flagship_study/MULTISEED_SUMMARY.md).
+
+## Quick start
+
+### 1. Run the whole test suite (Linux, WSL2 or macOS)
+
+```bash
+git clone https://github.com/<github-user>/NeuralRV.git && cd NeuralRV
+./run_all_tests.sh          # about 8 minutes; suites whose tools are missing are skipped
+```
+
+Requirements: Icarus Verilog 11+, Verilator 5+, Python 3.10+ (`pip install -r requirements.txt`),
+a RISC-V GCC (`riscv64-unknown-elf-gcc` or xPack `riscv-none-elf-gcc`); optionally Yosys,
+cocotb and `arduino-cli`. Expected output and tool versions: [`docs/TESTING.md`](docs/TESTING.md).
+
+### 2. Write C for the SoC
+
+```c
+#include <stdio.h>
+#include <neuralrv.h>
+
+int main(void) {
+    nrv_gpio_mode(NRV_LED0, NRV_GPIO_OUTPUT);
+    printf("Hello from NeuralRV!\n");      /* UART, 115200 8N1 */
+    for (;;) {
+        nrv_gpio_toggle(NRV_LED0);
+        nrv_delay_ms(250);
+    }
+}
+```
+
+```bash
+make -C sdk APP=examples/blink sim           # run on the RTL in simulation
+make -C sdk APP=examples/blink flash-jtag    # run on the DE2-115
+```
+
+Sixteen examples cover GPIO, UART, interrupts, DMA, both NPUs, sensors over I2C, low-power
+sleep and complete neural networks: [`sdk/README.md`](sdk/README.md).
+
+### 3. Compile your own model
+
+```bash
+python neuralrv_compiler.py model.onnx --calib calib.npy -o build --name mymodel
+```
+
+`nrvc` quantises per channel (TFLite scheme), plans a static memory arena and emits C that is
+bit-exact against its NumPy golden model: [`compiler/README.md`](compiler/README.md).
+
+### 4. Build the FPGA image
+
+Open `synth/NeuralRV_DE2_115.qpf` in Quartus Prime Lite 24.1 and follow
+[`docs/BOARD_STEPS_QUARTUS.md`](docs/BOARD_STEPS_QUARTUS.md).
+
+## Repository map
+
+| Path | Contents |
+|---|---|
+| [`rtl/`](rtl/) | SoC Verilog: CPU, caches, AXI4, DMA, peripherals, PMU, legacy NPU |
+| [`rtl/npu_v2/`](rtl/npu_v2/README.md) | NPU v2.1 adaptive VMM with AXI-Lite, AXI4 and CFU ports |
+| [`sim/`](sim/) | Unit and SoC testbenches, NPU v2 verification, sensor models |
+| [`sdk/`](sdk/README.md) | C SDK: startup, drivers, linker script, examples, simulation runner |
+| [`arduino/`](arduino/README.md) | Arduino IDE / `arduino-cli` board package |
+| [`compiler/`](compiler/README.md) | `nrvc` ONNX → C compiler and golden model |
+| [`sw/`](sw/) | `nrv_nn` kernel library and hardware backends |
+| [`models/`](models/) | Training scripts, pretrained models and results (KWS, CWRU, DHT11) |
+| [`litex/`](litex/README.md) | LiteX/VexRiscv platform and coupling study |
+| [`asic/`](asic/README.md) | SKY130 flow, results and the Tiny Tapeout submission |
+| [`synth/`](synth/) | Quartus project for the DE2-115 |
+| [`papers/`](papers/) | Paper drafts P1–P3 and the thesis outline |
+| [`docs/`](docs/README.md) | Architecture, memory map, contracts, energy method, reports, research notes |
+| [`tools/`](tools/), [`scripts/`](scripts/) | Energy tools, UART loader, regression and generator scripts |
+
+## Project status
+
+| Area | Status |
+|---|---|
+| RTL, SDK, compiler, LiteX platform | Verified in simulation; all test suites pass |
+| FPGA fit and timing | Measured in Quartus (seven configurations) |
+| Keyword spotting and CWRU accuracy | Measured on real datasets |
+| Energy per inference | **Estimated** (post-layout per-MAC energy, PowerPlay vectorless) |
+| Board bring-up and INA226 power measurement | Planned (kit and method ready: [`docs/ENERGY_METHOD.md`](docs/ENERGY_METHOD.md)) |
+| Tiny Tapeout v2.1 hardening (DRC/LVS) | Runs in the Tiny Tapeout GitHub Action; target shuttle TTSKY27a |
+
+Full status, evidence and the dated plan to April 2028: [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md).
+Block-by-block detail: [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.md).
+
+## Papers
+
+| Draft | Topic | Target venue |
+|---|---|---|
+| [P1](papers/P1_gap3_gap5_tiny_array_precision_gating/) | When does precision scaling pay off on a tiny array? | AICAS 2027 |
+| [P2](papers/P2_gap1_confidence_energy_bitplane_cascade/) | Confidence- and energy-gated bit-plane cascade | ISCAS 2028 |
+| [P3](papers/P3_gap4_gap8_open_platform/) | An open, measured RISC-V + NPU platform | VLSID 2028 |
+
+The literature review behind these drafts is in [`docs/research/`](docs/research/).
+
+## Contributing
+
+Bug reports and pull requests are welcome. Please read [`CONTRIBUTING.md`](CONTRIBUTING.md);
+in short, run `./run_all_tests.sh` before opening a pull request and keep every
+number in the documentation traceable to a log or a script.
+
+## Citing NeuralRV
+
+If you use NeuralRV in academic work, please cite it using [`CITATION.cff`](CITATION.cff)
+(GitHub shows a **Cite this repository** button).
 
 ## License
-MIT.
+
+Copyright 2026 Manav Sharma. Licensed under the [Apache License 2.0](LICENSE).
+Third-party components keep their own licenses; see [`NOTICE`](NOTICE).

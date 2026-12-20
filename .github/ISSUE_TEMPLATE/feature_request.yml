@@ -1,0 +1,16 @@
+name: Feature or research idea
+description: Propose a new block, model, benchmark or experiment
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Proposal
+      description: What should be added, and why does it matter for edge AI on NeuralRV?
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: How would we verify it?
+      description: Test, benchmark or measurement that would show it works.

@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    name: RTL, SDK, NPU v2, compiler (run_all_tests.sh --quick)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install EDA tools and RISC-V toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            iverilog verilator yosys \
+            gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy onnx onnxruntime
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Run regression
+        run: ./run_all_tests.sh --quick
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-logs
+          path: build/test_all/
+          if-no-files-found: ignore
+
+  tiny-tapeout-rtl:
+    name: Tiny Tapeout slice (cocotb, Icarus)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Icarus Verilog
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends iverilog
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install cocotb
+        run: pip install -r asic/tt_submission/test/requirements.txt numpy
+
+      - name: Run cocotb test
+        working-directory: asic/tt_submission/test
+        run: |
+          make NO_DUMP=1
+          python -m cocotb_tools.check_results results.xml

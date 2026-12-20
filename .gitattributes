@@ -1,0 +1,28 @@
+# Normalise line endings: LF in the repository and in Linux/WSL checkouts
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary files
+*.png  binary
+*.jpg  binary
+*.pdf  binary
+*.pptx binary
+*.npz  binary
+*.pkl  binary
+*.pt   binary
+*.onnx binary
+*.gds  binary
+*.mat  binary
+
+# GitHub language statistics: count the hardware and firmware, not generated or vendored files
+*.mif linguist-generated
+*.hex linguist-generated
+models/**/build/** linguist-generated
+models/kws_dscnn/pretrained/** linguist-generated
+arduino/hardware/neuralrv/rv32/cores/*/sdk/** linguist-generated
+docs/history/** linguist-documentation
+papers/** linguist-documentation

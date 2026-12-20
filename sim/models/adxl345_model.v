@@ -32,7 +32,7 @@ module adxl345_model #(
     reg [15:0] wave [0:MAX_SAMPLES-1];
     integer    nwave, pos, i, samples_served, fd, rc;
     reg [15:0] v;
-    reg [1023:0] fname;
+    reg [8*1024-1:0] fname;   // long absolute paths
 
     initial begin
         nwave = 0;

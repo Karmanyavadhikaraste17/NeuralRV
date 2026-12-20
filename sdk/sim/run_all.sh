@@ -40,6 +40,17 @@ for t in "${TESTS[@]}"; do
   grep -h "cycles/inference" "$LOG/$lname.log" 2>/dev/null | sed 's/^\[UART\] /      /' 
 done
 
+# ---- real Speech Commands keyword spotter (DS-CNN-32 W4A8, 27 M cycles per clip: Verilator only)
+name=kws_speech
+if [ "${SIM:-$(command -v verilator >/dev/null 2>&1 && echo verilator || echo iverilog)}" = verilator ]; then
+  if make -s -C "$SDK" APP="examples/$name" APP_CFLAGS="-DMAX_CLIPS=1" BUILD_ROOT="$B" > "$LOG/$name.build" 2>&1 && \
+     bash "$HERE/run_example.sh" "$B/$name/$name.imem.hex" 40000000 +dmem="$B/$name/$name.dmem.hex" > "$LOG/$name.log" 2>&1 && \
+     grep -q "KWS PASSED" "$LOG/$name.log"; then
+    echo "PASS  $name (real Speech Commands clip, bit-exact)"
+    grep -h "cycles/inference" "$LOG/$name.log" | sed 's/^\[UART\] /      /'
+  else echo "FAIL  $name (see $LOG/$name.log)"; fail=$((fail+1)); fi
+else echo "SKIP  $name (needs Verilator: 27 M cycles per clip)"; fi
+
 # ---- low power: same WFI/PMU test on the NRV_ASIC build (ICG cells in the core and PMU)
 name=pmu_wfi_selftest
 if NRV_ASIC=1 bash "$HERE/run_example.sh" "$B/$name/$name.imem.hex" 3000000 +pmu_report > "$LOG/$name-asic.log" 2>&1 && \

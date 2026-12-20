@@ -62,4 +62,4 @@ honest findings in `models/flagship_study/RESULTS.md`.
 Springer 2026 cascade paper (DOI 10.1007/s44443-026-01526-4; title and authors still unknown),
 Precision on Demand (arXiv 2611.14418), DATE 2026 bit-shareable paper, SLICE-CiM, POLARON, and any
 2027 follow-ups from the IIT Indore (Vishvakarma) group. Rerun the quarterly searches listed in
-`docs/research/NeuralRV research gaps verified.md` section 6 two weeks before submitting.
+`docs/research/research-gaps-verified.md` section 6 two weeks before submitting.

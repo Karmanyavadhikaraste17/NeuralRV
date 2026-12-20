@@ -1,6 +1,6 @@
 # DS-CNN keyword spotting (MLPerf Tiny KWS architecture) - status
 
-**Real-data Speech Commands v0.02 results added (`runs/full_20261220/RESULTS_real.md`).** Trained 30 epochs via `models/kws_dscnn/run_kws_pc.py` on Windows 11 (Python 3.12.8, PyTorch 2.5.1+cu121): train 81,918 (incl. 1 augmented copy per clip), val 5,055, test 5,688 (official `testing_list.txt`, 12 classes, MFCC 49x10 front end).
+**Real-data Speech Commands v0.02 results added ([`pretrained/RESULTS_real.md`](pretrained/RESULTS_real.md); trained weights as ONNX plus compiled C in [`pretrained/`](pretrained/)).** Trained 30 epochs via `models/kws_dscnn/run_kws_pc.py` on Windows 11 (Python 3.12.8, PyTorch 2.5.1+cu121): train 81,918 (incl. 1 augmented copy per clip), val 5,055, test 5,688 (official `testing_list.txt`, 12 classes, MFCC 49x10 front end).
 
 | model | params | MACs | float test | INT8 test (golden) | W4A8 test | cascade cheap-only | cascade full |
 |---|---|---|---|---|---|---|---|
@@ -27,3 +27,21 @@ reference): ~94-95 % float, ~91-92 % int8 top-1 on the 12-class test set (for co
 see `models/common.py:dinit_bytes`. The full DS-CNN-S belongs on the LiteX/VexRiscv target (weights stay in
 ROM/flash, more RAM). The bit-plane cascade is a poor fit for KWS on this SoC: its reuse layer (first
 pointwise conv, 25x5x64 outputs) needs a 32 KB int32 partial-sum store.
+
+## On the NeuralRV SoC (RTL simulation, 20 Dec 2026)
+
+`sdk/examples/kws_speech` runs the trained **DS-CNN-32 W4A8** (`pretrained/dscnn32_w4`) on real
+test clips in the Verilator model of the own 5-stage RV32IM SoC. Every one of the 12 logits matches
+the nrvc golden model on every clip.
+
+| backend | cycles / inference | time at 25 MHz | note |
+|---|---:|---:|---|
+| CPU only (`sw/nrv_nn`) | 26.85 M | 1.07 s | 4/4 clips bit-exact |
+| legacy 4x4 NPU over MMIO (`USE_NPU=1`) | 81.07 M | 3.24 s | bit-exact, **3x slower** than the CPU |
+
+The legacy NPU loses on this model because every 4x4 tile of the pointwise convolutions is
+loaded and read back over MMIO; the same effect shows in the 16x16 GEMV test (0.73x). This is
+the motivation for the NPU v2.1 and the LiteX CFU (tight) and DMA (loose) couplings in
+`litex/RESULTS_v2.md`. Clips stored with the model (`pretrained/*_testvec64.npz`) are all class
+"unknown" because the official test list is sorted by word; `export_testvec.py` writes a
+class-balanced set from the feature cache on the training PC.

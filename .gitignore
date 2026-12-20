@@ -79,3 +79,6 @@ archive/synth_v1_de2115/
 NeuralRV_LLM_Context_Bundle.zip
 models/kws_dscnn/runs/
 kws_results_for_claude.zip
+
+# Tool-generated, vendor-licensed simulator setup (recreated by vlib/vmap)
+modelsim.ini

@@ -1,0 +1,20 @@
+NeuralRV
+Copyright 2026 Manav Sharma
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party material
+--------------------
+* asic/tt_submission/ follows the layout of the Tiny Tapeout Verilog project
+  template (https://github.com/TinyTapeout/ttsky-verilog-template), Apache-2.0.
+  Its test bench (test/test.py) and GitHub workflows keep their original notices.
+* The SoC targets for litex/ are generated with LiteX and VexRiscv
+  (https://github.com/enjoy-digital/litex, BSD-2-Clause;
+  https://github.com/SpinalHDL/VexRiscv, MIT). They are installed separately and
+  are not redistributed in this repository.
+* The CWRU bearing data (models/vibration) and Google Speech Commands v0.02
+  (models/kws_dscnn) are downloaded by the scripts and are not redistributed.
+  Speech Commands is licensed CC BY 4.0 (Warden, arXiv:1804.03209); the CWRU data
+  are provided by the Case Western Reserve University Bearing Data Center.
+* The trained model weights in models/kws_dscnn/pretrained were trained on Speech
+  Commands v0.02 (CC BY 4.0).

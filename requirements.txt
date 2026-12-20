@@ -1,0 +1,6 @@
+# Python packages for the compiler, model scripts and tests (Python 3.10+).
+# PyTorch is needed only for training and the op-coverage tests; CPU wheels are enough:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+numpy>=1.24
+onnx>=1.15
+onnxruntime>=1.17

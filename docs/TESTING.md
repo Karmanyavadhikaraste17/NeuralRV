@@ -1,9 +1,24 @@
 # NeuralRV - test status
 
-**Last full run: 20 Dec 2026 00:17**, `./run_all_tests.sh --long` on Linux (2 vCPU container), **ALL SUITES PASSED**
-(arduino skipped: arduino-cli not installed in this container; it passed on 19 Dec).
-Re-run it on your PC and replace this table with your own result; the script
-prints the same Markdown table at the end. Logs go to `build/test_all/`.
+**Last full run: 20 Dec 2026 (v0.4.0)**, `./run_all_tests.sh` on a fresh clone, Linux (Icarus 12.0,
+Verilator 5.020, Yosys 0.33, riscv64-unknown-elf-gcc 13.2.0, Python 3.13): **all suites pass**
+(arduino skipped: arduino-cli not installed in that container). The same run on Windows (student's PC,
+xPack riscv-none-elf-gcc 15.2.0) passed the SDK builds of all examples and the three compiler suites.
+Re-run it on your PC; the script prints the same Markdown table at the end. Logs go to `build/test_all/`.
+
+| suite | result | detail |
+|---|---|---|
+| rtl | **PASS** | 17 / 17 |
+| sdk | **PASS** | 22 / 22, including **`kws_speech`**: the trained Speech Commands DS-CNN-32 (W4A8) on a real clip, every logit bit-exact, 26.85 M cycles |
+| npu_v2 | **PASS** | 38 / 38 |
+| compiler | **PASS** | qmath + 5 op-coverage models, ref + NPU-emul, bit-exact |
+| litex_cfu | **PASS** | 20,000 random CFU operations |
+| litex | **PASS** | 23 / 23 |
+| sync, tools | **PASS** | generated files up to date; 8 tool checks |
+| Tiny Tapeout slice (`asic/tt_submission/test`, cocotb) | **PASS** | v2.1b (confidence register, split requantiser adds, `DEC_PIPE`): 200 random + 200 bit-plane jobs per seed, several seeds, 0 errors; `tb_requant_mc.v` 1,000,000 vectors bit-exact |
+
+The detailed tables below are from the previous full run (`--long`, 20 Dec 2026 00:17); the
+numbers have not changed except for the additions above.
 
 ## Summary
 

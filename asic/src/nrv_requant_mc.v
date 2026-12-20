@@ -14,9 +14,15 @@
 //                and the truncate-toward-zero correction of the reference
 //                ((ab + nudge + (neg ? 2^31-1 : 0)) >>> 31) fold into the single
 //                constant (ab + 2^30) >>> 31 for both signs.
-//                Latency 9 cycles, one value in flight (in_ready handshake).
+//                Latency 14 cycles, one value in flight (in_ready handshake).
 //                v2.1: the 32x9 product is registered (pp_r) before the 64-bit
 //                Horner add (shorter critical path, +1 cycle).
+//                v2.1b: every 64-bit add (Horner step and nudge) is split into
+//                a low 32-bit half (cycle h=0, carry registered) and a high
+//                32-bit half (cycle h=1): the 64-bit ripple carry was the
+//                slow-corner critical path (+5 cycles, same results). The M0
+//                byte select is registered in h=0, so the h=1 cycle holds only
+//                the 32x9 multiplier.
 //                Used by tt_um_neuralrv_vmm where post-processing is far from
 //                the throughput bottleneck (byte-serial I/O). ~1/4 of the
 //                multiplier area of the fully pipelined nrv_requant.
@@ -70,12 +76,23 @@ module nrv_requant_mc #(
     reg                first;
     reg  signed [31:0] shf2;
     reg                rnd2;
+    reg                h;           // 0: low 32-bit half of a 64-bit add, 1: high half
+    reg                cy;          // carry from the low half
+    reg  [7:0]         t8;          // p[31:24] before the low half was overwritten
 
     // one 32 x 9 signed multiplier
     wire [7:0]         mb   = m01[8*step +: 8];
     wire signed [8:0]  mbs  = (step == 2'd3) ? {mb[7], mb} : {1'b0, mb};
-    wire signed [40:0] pp   = $signed(x1) * mbs;
-    wire signed [63:0] pnext = (p <<< 8) + {{23{pp_r[40]}}, pp_r};
+    reg  signed [8:0]  mbs_r;       // byte of M0 for this step, registered in h=0
+    wire signed [40:0] pp   = $signed(x1) * mbs_r;
+    // (p <<< 8) + sext(pp_r), in two 32-bit halves
+    wire [31:0] e_lo = pp_r[31:0];
+    wire [31:0] e_hi = {{23{pp_r[40]}}, pp_r[40:32]};
+    wire [32:0] lo_sum = {1'b0, p[23:0], 8'h00} + {1'b0, e_lo};
+    wire [31:0] hi_sum = {p[55:32], t8} + e_hi + {31'd0, cy};
+    // p + 2^30 (nudge), in two halves
+    wire [32:0] nlo_sum = {1'b0, p[31:0]} + 33'h0_4000_0000;
+    wire [31:0] nhi_sum = p[63:32] + {31'd0, cy};
 
     // clock: ICG under NRV_ASIC (no clock while idle)
     wire qclk;
@@ -89,16 +106,19 @@ module nrv_requant_mc #(
     // control (reset)
     always @(posedge qclk or negedge rst_n) begin
         if (!rst_n) begin
-            st <= S_IDLE; step <= 2'd0;
+            st <= S_IDLE; step <= 2'd0; h <= 1'b0;
         end else begin
             case (st)
-                S_IDLE:  if (in_valid) begin step <= 2'd3; st <= S_MUL; end
+                S_IDLE:  if (in_valid) begin step <= 2'd3; st <= S_MUL; h <= 1'b0; end
                 S_MUL: begin
-                    if (step == 2'd0) st <= S_ACC;
-                    step <= step - 2'd1;
+                    h <= ~h;
+                    if (h) begin
+                        if (step == 2'd0) st <= S_ACC;
+                        step <= step - 2'd1;
+                    end
                 end
-                S_ACC:   st <= S_NUDGE;
-                S_NUDGE: st <= S_RND;
+                S_ACC:   begin h <= ~h; if (h) st <= S_NUDGE; end
+                S_NUDGE: begin h <= ~h; if (h) st <= S_RND; end
                 S_RND:   st <= S_FIN;
                 default: st <= S_IDLE;     // S_FIN: result registered below
             endcase
@@ -128,15 +148,22 @@ module nrv_requant_mc #(
                 zp1 <= in_yzp; mn1 <= in_min; mx1 <= in_max; t1 <= in_tag;
                 first <= 1'b1;
             end
-            S_MUL: begin            // product of byte `step`, add of the previous one
-                pp_r  <= pp;
-                first <= 1'b0;
-                p     <= first ? 64'sd0 : pnext;
+            S_MUL, S_ACC: begin     // add of the previous product (S_MUL also: next product)
+                if (!h) begin       // low half
+                    mbs_r <= mbs;   // M0 byte for the product formed in h=1
+                    if (first) p[31:0] <= 32'd0;
+                    else begin p[31:0] <= lo_sum[31:0]; cy <= lo_sum[32]; t8 <= p[31:24]; end
+                end else begin      // high half, then the product of byte `step`
+                    if (first) p[63:32] <= 32'd0;
+                    else       p[63:32] <= hi_sum;
+                    if (st == S_MUL) begin pp_r <= pp; first <= 1'b0; end
+                end
             end
-            S_ACC:   p <= pnext;    // last byte
-            S_NUDGE: begin
-                sat1 <= (x1 == 32'h8000_0000) && (m01 == 32'h8000_0000);
-                p    <= p + 64'sd1073741824;        // nudge + truncation fix
+            S_NUDGE: begin          // nudge + truncation fix: p + 2^30
+                if (!h) begin
+                    sat1 <= (x1 == 32'h8000_0000) && (m01 == 32'h8000_0000);
+                    p[31:0] <= nlo_sum[31:0]; cy <= nlo_sum[32];
+                end else p[63:32] <= nhi_sum;
             end
             S_RND: begin                            // SRDHM result + RDBPOT
                 shf2 <= shf; rnd2 <= (rem > thr);

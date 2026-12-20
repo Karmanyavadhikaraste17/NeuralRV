@@ -1,6 +1,6 @@
 # NeuralRV V1 vs V2: Complete Differences, Humari Galtiyan (Audit), aur Major Upgrades
 
-> **v3 changes (20 Dec 2026):** See [docs/QUARTUS_RESULTS.md](QUARTUS_RESULTS.md) and [PROJECT_STATUS.md](../PROJECT_STATUS.md) for the wave-3 additions (NPU v2.1 bit-plane partial-sum reuse, CWRU dataset, PMU/WFI/sensors, LiteX platform, Tiny Tapeout v2.1, papers P1–P3).
+> **v3 changes (20 Dec 2026):** See [docs/QUARTUS_RESULTS.md](QUARTUS_RESULTS.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md) for the wave-3 additions (NPU v2.1 bit-plane partial-sum reuse, CWRU dataset, PMU/WFI/sensors, LiteX platform, Tiny Tapeout v2.1, papers P1–P3).
 
 > **Purpose:** Yeh document record karta hai ki **purane V1 (`riscv_soc`, tag `v1-pre-v2-backup` / commit `8eff12d`)** aur **naye integrated V2** mein kya-kya farak hai, hum ab tak **kahan-kahan galat the** (hardware bugs, fake/unverified claims, software/linker flaws), aur V2 ne unhe **end-to-end kaise fix aur 1000x elevate** kiya.
 

@@ -99,7 +99,7 @@ module tb_sdk;
     reg [63:0] max_cycles;
     integer    stop_after;
     integer    gpio_changes = 0;
-    reg [1023:0] dmem_file;
+    reg [8*1024-1:0] dmem_file;   // long absolute paths (up to 1024 chars)
     reg [8*256-1:0] uart_in;
     integer uart_in_len;
 
@@ -187,7 +187,7 @@ module tb_sdk;
         end
     endtask
     // +uart_file=path : stream a raw binary file into uart_rx (e.g. flash_uart.py --emit)
-    reg [1023:0] uart_file;
+    reg [8*1024-1:0] uart_file;
     integer fd, ch, nsent;
     initial begin
         if ($value$plusargs("uart_file=%s", uart_file)) begin

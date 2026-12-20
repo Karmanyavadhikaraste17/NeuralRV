@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use NeuralRV in your research, please cite it as below."
+title: "NeuralRV: an open RISC-V edge-AI SoC with a confidence- and energy-adaptive neural accelerator"
+type: software
+authors:
+  - family-names: Sharma
+    given-names: Manav
+    affiliation: "Vellore Institute of Technology (VIT), Vellore, India"
+version: 0.4.0
+date-released: 2026-12-20
+license: Apache-2.0
+repository-code: "https://github.com/<github-user>/NeuralRV"
+keywords:
+  - RISC-V
+  - neural processing unit
+  - edge AI
+  - TinyML
+  - precision scaling
+  - early exit
+  - FPGA
+  - Tiny Tapeout
+  - SKY130
