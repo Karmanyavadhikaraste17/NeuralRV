@@ -1,10 +1,7 @@
 /**
- * nrv_sys_demo - Pure-C multi-workload systolic demonstration (ZERO RTL knowledge).
+ * nrv_sys_demo - Zero-RTL pure-C systolic demo across workloads and contracts G1-G6.
  *
- * Notice what is NOT included anywhere in this file: no registers, no NPU/VMM
- * MMIO headers, no tile-layout packing math, and no #ifdefs per accelerator.
- * One binary runs identically on CPU-only, Legacy 4x4 NPU, NPU v2.1 VMM, and
- * LiteX VexRiscv (CFU + Bus VMM), automatically adapting shape, tiling, and coupling.
+ * No RTL headers, no MMIO maps, no manual tile packing, no hardware #ifdefs.
  */
 #include <stdio.h>
 #include <stdint.h>
@@ -30,24 +27,21 @@ static uint32_t rd_cycle(void)
 #endif
 }
 
-/* ---- Shared static buffers sized safely for 32 KB DMEM ---- */
+/* Shared buffers sized safely inside 32 KB DMEM */
 static int8_t  g_big_w[12 * 300];
 static int8_t  g_big_x[300];
-static int32_t g_big_b[12];
 static int32_t g_big_y[12];
 static int32_t g_big_ref[12];
 
 static int8_t  g_gemm_a[11 * 27];
 static int8_t  g_gemm_b[27 * 9];
-static int32_t g_gemm_bias[11];
 static int32_t g_gemm_c[11 * 9];
 static int32_t g_gemm_ref[11 * 9];
 
-static int8_t  g_fir_x[48];
-static int8_t  g_fir_taps[4 * 19];
-static int32_t g_fir_bias[4];
-static int32_t g_fir_y32[4 * 48];
-static int8_t  g_fir_y8[4 * 48];
+static int8_t  g_sig[96];
+static int8_t  g_taps[3 * 9 * 2];
+static int32_t g_corr_y[3 * 45];
+static int32_t g_fir_y[3 * 45];
 
 static int8_t  g_img[10 * 10 * 2];
 static int8_t  g_k2d[4 * 3 * 3 * 2];
@@ -58,140 +52,140 @@ static int check_i32(const char *tag, const int32_t *got, const int32_t *ref, in
 {
     for (int i = 0; i < n; i++) {
         if (got[i] != ref[i]) {
-            printf("FAIL %-22s idx=%d got=%ld ref=%ld\n", tag, i, (long)got[i], (long)ref[i]);
+            printf("FAIL %-20s idx=%d got=%ld ref=%ld\n", tag, i, (long)got[i], (long)ref[i]);
             return 1;
         }
     }
     return 0;
 }
 
-static int32_t ref_clamp8(int32_t acc, int rshift)
-{
-    int64_t v = acc;
-    if (rshift > 0) {
-        v += ((int64_t)1 << (rshift - 1));
-        v = (v >= 0) ? (int64_t)((uint64_t)v >> rshift) : (int64_t)(~((~(uint64_t)v) >> rshift));
-    }
-    if (v < -128) v = -128;
-    if (v > 127)  v = 127;
-    return (int32_t)v;
-}
-
 int main(void)
 {
     int fails = 0;
-    nrv_sys_caps_t caps;
-    nrv_sys_init(&caps);
-
-    printf("nrv_sys_demo: hw=%s vmm=%d cfu=%d leg=%d dma=%d wmem=%u xmem=%u pd=%u\n",
-           nrv_sys_hw_name(caps.primary_hw), (int)caps.has_vmm, (int)caps.has_cfu,
-           (int)caps.has_legacy_npu, (int)caps.has_dma,
-           (unsigned)caps.vmm_wmem_words, (unsigned)caps.vmm_xmem_words, (unsigned)caps.vmm_pd);
-
-    /* 1. Tiny vector bypass check (2x16 once -> AUTO keeps tiny vectors on CPU) */
-    {
-        nrv_dispatch_t tiny = nrv_sys_choose(2, 16, NRV_REUSE_ONCE, 0);
-        printf("policy 2x16x1 -> %s\n", nrv_sys_dispatch_name(tiny));
-        if (tiny != NRV_DISPATCH_CPU) {
-            printf("FAIL policy 2x16 expected CPU\n");
-            fails++;
-        }
+    nrv_cfg_t cfg = { NULL, 0u, NRV_F_CALIBRATE | NRV_F_TRACE, rd_cycle };
+    if (nrv_sys_init(&cfg) != NRV_OK) {
+        printf("FAIL nrv_sys_init\n");
+        return 1;
     }
 
-    /* 2. Oversized + ragged matvec (12x300 exceeds 1 KB WMEM/XMEM on NPU v2.1 -> auto M+K tiling) */
-    for (int i = 0; i < 12 * 300; i++) g_big_w[i] = rnd8(-50, 50);
+    const nrv_caps_t *caps = nrv_sys_caps();
+    printf("nrv_sys_demo: hw=%s vmm=%d cfu=%d leg=%d dma=%d bp=%d wmem=%u xmem=%u pd=%u\n",
+           caps->has_vmm ? (caps->has_bp ? "NPU_V2_1" : "NPU_V2")
+                         : (caps->has_cfu ? "CFU" : (caps->has_legacy_npu ? "LEGACY_NPU" : "CPU")),
+           (int)caps->has_vmm, (int)caps->has_cfu, (int)caps->has_legacy_npu,
+           (int)caps->has_dma, (int)caps->has_bp,
+           (unsigned)caps->vmm_wmem_words, (unsigned)caps->vmm_xmem_words, (unsigned)caps->bp_pd);
+
+    /* 1. Tiny matrix (2x16 once): planner routes to CPU on bus-only VMM (avoids overhead) */
+    {
+        int8_t W2[2 * 16], X2[16];
+        int32_t Y2[2];
+        for (int i = 0; i < 32; i++) W2[i] = rnd8(-50, 50);
+        for (int i = 0; i < 16; i++) X2[i] = rnd8(-50, 50);
+        nrv_plan_t p_tiny;
+        nrv_plan_info_t info;
+        nrv_gemm_desc_t dt = { W2, 2, 16, 16, 1, NRV_W_MUTABLE, NRV_PREC_EXACT, NRV_BE_AUTO };
+        nrv_gemm_plan(&p_tiny, &dt);
+        nrv_plan_info(&p_tiny, &info);
+        printf("policy 2x16x1 -> %s\n", nrv_sys_backend_name(info.backend));
+        if (!caps->has_cfu && info.backend != NRV_BE_CPU) {
+            printf("FAIL policy 2x16 expected CPU when bus-only\n");
+            fails++;
+        }
+        nrv_gemm_run(&p_tiny, X2, 16, 1, Y2, 2);
+        nrv_plan_release(&p_tiny);
+    }
+
+    /* 2. Oversized + ragged matvec (12x300 exceeds 1 KB WMEM/XMEM -> equalized K-slabs) */
+    for (int i = 0; i < 12 * 300; i++) g_big_w[i] = rnd8(-60, 60);
     for (int i = 0; i < 300; i++)      g_big_x[i] = rnd8(-60, 60);
-    for (int i = 0; i < 12; i++)       g_big_b[i] = (int32_t)rnd8(-100, 100);
 
-    nrv_sys_set_dispatch(NRV_DISPATCH_CPU);
-    uint32_t t0 = rd_cycle();
-    nrv_matvec_i8(g_big_w, g_big_x, g_big_b, g_big_ref, 12, 300, NRV_REUSE_ONCE);
-    uint32_t cyc_cpu = rd_cycle() - t0;
+    {
+        nrv_plan_t p_cpu, p_auto;
+        nrv_plan_info_t ia;
+        nrv_gemm_desc_t dc = { g_big_w, 12, 300, 300, 1, NRV_W_MUTABLE, NRV_PREC_EXACT, NRV_BE_CPU };
+        nrv_gemm_desc_t da = { g_big_w, 12, 300, 300, 1, NRV_W_CONST,   NRV_PREC_ALLOW_BP, NRV_BE_AUTO };
+        nrv_gemm_plan(&p_cpu, &dc);
+        if (nrv_gemm_plan(&p_auto, &da) == NRV_E_NOMEM) {
+            da.wflags = NRV_W_MUTABLE;
+            nrv_gemm_plan(&p_auto, &da);
+        }
+        nrv_plan_info(&p_auto, &ia);
 
-    nrv_sys_set_dispatch(NRV_DISPATCH_AUTO);
-    t0 = rd_cycle();
-    nrv_matvec_i8(g_big_w, g_big_x, g_big_b, g_big_y, 12, 300, NRV_REUSE_ONCE);
-    uint32_t cyc_auto = rd_cycle() - t0;
-    fails += check_i32("matvec_12x300", g_big_y, g_big_ref, 12);
-    printf("matvec_12x300: auto_cyc=%lu cpu_cyc=%lu (choice=%s)\n",
-           (unsigned long)cyc_auto, (unsigned long)cyc_cpu,
-           nrv_sys_dispatch_name(nrv_sys_choose(12, 300, NRV_REUSE_ONCE, 0)));
+        uint32_t t0 = rd_cycle();
+        nrv_gemm_run(&p_cpu, g_big_x, 300, 1, g_big_ref, 12);
+        uint32_t cyc_cpu = rd_cycle() - t0;
 
-    /* 3. General Batched GEMM (11x27 * 27x9) with automatic WMEM residency across N=9 columns */
+        t0 = rd_cycle();
+        nrv_gemm_run(&p_auto, g_big_x, 300, 1, g_big_y, 12);
+        uint32_t cyc_auto = rd_cycle() - t0;
+
+        fails += check_i32("matvec_12x300", g_big_y, g_big_ref, 12);
+        printf("matvec_12x300: be=%s slabs=%u cb=%u w_stat=%u bp=%u auto_cyc=%lu cpu_cyc=%lu\n",
+               nrv_sys_backend_name(ia.backend), (unsigned)ia.k_slabs, (unsigned)ia.cols_per_chunk,
+               (unsigned)ia.loop_order_w_stat, (unsigned)ia.bp_exact,
+               (unsigned long)cyc_auto, (unsigned long)cyc_cpu);
+        nrv_plan_release(&p_auto);
+        nrv_plan_release(&p_cpu);
+    }
+
+    /* 3. Textbook GEMM C = A * B (11x27 * 27x9) with multi-column XMEM packing */
     for (int i = 0; i < 11 * 27; i++) g_gemm_a[i] = rnd8(-40, 40);
     for (int i = 0; i < 27 * 9; i++)  g_gemm_b[i] = rnd8(-40, 40);
-    for (int i = 0; i < 11; i++)      g_gemm_bias[i] = (int32_t)rnd8(-50, 50);
-
     for (int m = 0; m < 11; m++) {
         for (int n = 0; n < 9; n++) {
-            int32_t s = g_gemm_bias[m];
+            int32_t s = 0;
             for (int k = 0; k < 27; k++)
                 s += (int32_t)g_gemm_a[m * 27 + k] * (int32_t)g_gemm_b[k * 9 + n];
             g_gemm_ref[m * 9 + n] = s;
         }
     }
-    nrv_sys_reset_stats();
-    nrv_gemm_i8(11, 9, 27, g_gemm_a, 27, g_gemm_b, 9, g_gemm_bias, g_gemm_c, 9);
+    nrv_gemm_i8(g_gemm_a, g_gemm_b, g_gemm_c, 11, 9, 27, 27, 9, 9);
     fails += check_i32("gemm_11x9x27", g_gemm_c, g_gemm_ref, 11 * 9);
 
-    /* 4. Multi-channel Causal DSP FIR (4 filters x 19 taps x 48 samples) + 1D correlation */
-    for (int i = 0; i < 48; i++)     g_fir_x[i] = rnd8(-32, 32);
-    for (int i = 0; i < 4 * 19; i++) g_fir_taps[i] = rnd8(-20, 20);
-    for (int c = 0; c < 4; c++)      g_fir_bias[c] = (c - 2) * 10;
-
-    nrv_fir_i32(g_fir_x, 48, g_fir_taps, 4, 19, g_fir_bias, g_fir_y32);
-    nrv_fir_i8(g_fir_x, 48, g_fir_taps, 4, 19, g_fir_bias, g_fir_y8, 6);
-    for (int c = 0; c < 4; c++) {
-        for (int t = 0; t < 48; t++) {
-            int32_t ref = g_fir_bias[c];
-            for (int k = 0; k < 19 && k <= t; k++)
-                ref += (int32_t)g_fir_taps[c * 19 + k] * (int32_t)g_fir_x[t - k];
-            int idx = c * 48 + t;
-            if (g_fir_y32[idx] != ref || g_fir_y8[idx] != (int8_t)ref_clamp8(ref, 6)) {
-                printf("FAIL fir ch=%d t=%d\n", c, t);
+    /* 4. Banded-Toeplitz 1D Cross-Correlation & FIR (F=3 filters, T=9, C=2, L=48, stride=2) */
+    for (int i = 0; i < 48 * 2; i++)    g_sig[i] = rnd8(-30, 30);
+    for (int i = 0; i < 3 * 9 * 2; i++) g_taps[i] = rnd8(-20, 20);
+    int32_t lout = (48 - 9) / 2 + 1; /* 20 */
+    nrv_corr1d_i8(g_taps, 3, 9, 2, g_sig, 48, 2, g_corr_y, 45);
+    nrv_fir_i8(g_taps, 3, 9, 2, g_sig, 48, 2, g_fir_y, 45);
+    for (int f = 0; f < 3; f++) {
+        for (int n = 0; n < lout; n++) {
+            int32_t rc = 0, rf = 0;
+            for (int t = 0; t < 9; t++) {
+                for (int c = 0; c < 2; c++) {
+                    int8_t xv = g_sig[(n * 2 + t) * 2 + c];
+                    rc += (int32_t)g_taps[(f * 9 + t) * 2 + c] * (int32_t)xv;
+                    rf += (int32_t)g_taps[(f * 9 + (8 - t)) * 2 + c] * (int32_t)xv;
+                }
+            }
+            if (g_corr_y[f * 45 + n] != rc || g_fir_y[f * 45 + n] != rf) {
+                printf("FAIL toeplitz f=%d n=%d\n", f, n);
                 fails++;
-                c = 4;
+                f = 3;
                 break;
             }
         }
     }
 
-    int32_t corr_out[4 * (48 - 19 + 1)];
-    nrv_corr1d_i32(g_fir_x, 48, g_fir_taps, 4, 19, corr_out);
-    int out_len = 48 - 19 + 1;
-    for (int m = 0; m < 4; m++) {
-        for (int s = 0; s < out_len; s++) {
-            int32_t ref = 0;
-            for (int k = 0; k < 19; k++)
-                ref += (int32_t)g_fir_taps[m * 19 + k] * (int32_t)g_fir_x[s + k];
-            if (corr_out[m * out_len + s] != ref) {
-                printf("FAIL corr1d m=%d s=%d\n", m, s);
-                fails++;
-                m = 4;
-                break;
-            }
-        }
-    }
-
-    /* 5. General 2D Spatial Image Convolution (10x10x2 -> 3x3 -> 10x10x4) */
+    /* 5. General NHWC 2D Convolution with pad_val != 0 */
     for (int i = 0; i < 10 * 10 * 2; i++)    g_img[i] = rnd8(-50, 50);
     for (int i = 0; i < 4 * 3 * 3 * 2; i++)  g_k2d[i] = rnd8(-8, 8);
-    nrv_conv2d_spec_t sp = {10, 10, 2, 4, 3, 3, 1, 1, 1, 1};
-    nrv_conv2d_raw_i32(g_img, &sp, g_k2d, g_fir_bias, g_out2d);
+    nrv_conv2d_geo_t geo = { 10, 10, 2, 4, 3, 3, 1, 1, 1, 1, 1, 1, -3 };
+    nrv_conv2d_raw_i8(&geo, g_img, g_k2d, g_out2d);
     for (int oy = 0; oy < 10; oy++) {
         for (int ox = 0; ox < 10; ox++) {
             for (int oc = 0; oc < 4; oc++) {
-                int32_t s = g_fir_bias[oc];
+                int32_t s = 0;
                 for (int ky = 0; ky < 3; ky++) {
                     int iy = oy - 1 + ky;
                     for (int kx = 0; kx < 3; kx++) {
                         int ix = ox - 1 + kx;
-                        if (iy >= 0 && iy < 10 && ix >= 0 && ix < 10) {
-                            for (int ic = 0; ic < 2; ic++) {
-                                int8_t xv = g_img[(iy * 10 + ix) * 2 + ic];
-                                int8_t wv = g_k2d[((oc * 3 + ky) * 3 + kx) * 2 + ic];
-                                s += (int32_t)xv * (int32_t)wv;
-                            }
+                        for (int ic = 0; ic < 2; ic++) {
+                            int8_t xv = (iy >= 0 && iy < 10 && ix >= 0 && ix < 10)
+                                ? g_img[(iy * 10 + ix) * 2 + ic] : -3;
+                            int8_t wv = g_k2d[((oc * 3 + ky) * 3 + kx) * 2 + ic];
+                            s += (int32_t)xv * (int32_t)wv;
                         }
                     }
                 }
@@ -201,40 +195,41 @@ int main(void)
     }
     fails += check_i32("conv2d_10x10x4", g_out2d, g_ref2d, 10 * 10 * 4);
 
-    /* 6. Seamless nrv_nn bridge check (nrv_fc_s8 + packed bit-plane hook) */
+    /* 6. nrv_nn bridge check */
     {
         static const int32_t m0[8] = {
             0x40000000, 0x40000000, 0x40000000, 0x40000000,
             0x40000000, 0x40000000, 0x40000000, 0x40000000
         };
-        static const int8_t sh[8] = {-4, -4, -4, -4, -4, -4, -4, -4};
-        static int8_t nn_w[8 * 16];
-        static int8_t nn_x[16];
+        static const int8_t sh[8] = { -4, -4, -4, -4, -4, -4, -4, -4 };
+        static int8_t nn_w[8 * 16], nn_x[16], nn_y[8], nn_ref[8];
         static int32_t nn_b[8];
-        static int8_t nn_y[8], nn_ref[8];
         for (int i = 0; i < 8 * 16; i++) nn_w[i] = rnd8(-60, 60);
         for (int i = 0; i < 16; i++)     nn_x[i] = rnd8(-60, 60);
         for (int i = 0; i < 8; i++)      nn_b[i] = i * 5;
-        nrv_qp_t qp = {
-            .in_zp = 0, .out_zp = 0, .act_min = -128, .act_max = 127,
-            .M0 = m0, .shift = sh
-        };
-        nrv_sys_set_dispatch(NRV_DISPATCH_CPU);
-        nrv_fc_s8(nn_x, 16, nn_w, 8, nn_b, 8, &qp, nn_ref);
-        nrv_sys_set_dispatch(NRV_DISPATCH_AUTO);
+        nrv_qp_t qp = { .in_zp = 0, .out_zp = 0, .act_min = -128, .act_max = 127, .M0 = m0, .shift = sh };
+
         nrv_fc_s8(nn_x, 16, nn_w, 8, nn_b, 8, &qp, nn_y);
+        nrv_stats_t total_stats = *nrv_sys_stats();
+
+        nrv_cfg_t cpu_cfg = { NULL, 0u, NRV_F_CPU_ONLY, NULL };
+        nrv_sys_init(&cpu_cfg);
+        nrv_fc_s8(nn_x, 16, nn_w, 8, nn_b, 8, &qp, nn_ref);
         if (memcmp(nn_y, nn_ref, 8) != 0) {
             printf("FAIL nrv_nn bridge fc_s8\n");
             fails++;
         }
-    }
 
-    const nrv_sys_caps_t *st = nrv_sys_caps();
-    printf("stats: vmm=%lu cfu=%lu legacy=%lu cpu=%lu hits=%lu misses=%lu uploads=%lu\n",
-           (unsigned long)st->vmm_calls, (unsigned long)st->cfu_calls,
-           (unsigned long)st->legacy_calls, (unsigned long)st->cpu_calls,
-           (unsigned long)st->cache_hits, (unsigned long)st->cache_misses,
-           (unsigned long)st->vmm_uploads);
+        printf("stats: runs=[cpu:%lu tight:%lu loose:%lu] w=%lu x=%lu jobs=%lu acc_r=%lu fallbacks=%lu\n",
+               (unsigned long)total_stats.runs[NRV_BE_CPU],
+               (unsigned long)total_stats.runs[NRV_BE_TIGHT],
+               (unsigned long)total_stats.runs[NRV_BE_LOOSE],
+               (unsigned long)total_stats.w_words,
+               (unsigned long)total_stats.x_words,
+               (unsigned long)total_stats.jobs,
+               (unsigned long)total_stats.acc_reads,
+               (unsigned long)total_stats.cpu_fallbacks);
+    }
     printf("NRV_SYS DEMO %s (%d failing)\n", fails ? "FAILED" : "PASSED", fails);
     return fails;
 }

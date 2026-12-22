@@ -1,6 +1,6 @@
 /**
  * @file nrv_sys.c
- * @brief Portable C99 implementation of the NeuralRV zero-RTL systolic runtime.
+ * @brief Zero-RTL, contract-enforced C99 systolic runtime (NeuralRV NPU v2/v2.1, CFU, Legacy NPU, CPU).
  */
 #include "nrv_sys.h"
 #include <string.h>
@@ -19,209 +19,274 @@
 #include "nrv_vmm_regs.h"
 #endif
 
-/* ---- Tunables calibrated from litex/RESULTS_v2.md & Dec 2026 audit ---- */
-#define NRV_LRU_SLOTS         4
-#define NRV_VMM_TIMEOUT       1000000u
-#define NRV_VMM_FIXED_N       4
-#define NRV_GEMM_N_BLK        8
-#define NRV_K_SLAB_ELEMS      128
-#define NRV_IM2COL_STACK      256
+#ifndef NRV_SYS_DEFAULT_ARENA_WORDS
+#define NRV_SYS_DEFAULT_ARENA_WORDS 512u
+#endif
+#define NRV_ARENA_MAX_SLOTS 16
+#define NRV_VMM_TIMEOUT     1000000u
+#define NRV_VMM_FIXED_N     4
+#define NRV_PLAN_MAGIC      0x4E504C32u
 
-#define NRV_HYB_LOOSE_MIN_COLS   32
-#define NRV_HYB_DMA_MIN_WEIGHTS  16384
-#define NRV_OWN_VMM_MIN_MACS     64
+/* ------------------------------------------------------------------ global runtime state */
+typedef struct {
+    size_t  off;
+    size_t  bytes;
+    uint8_t used;
+} nrv_arena_slot_t;
 
 typedef struct {
-    const void *ptr;
-    int         rows;
-    int         cols;
-    int         stride;
-    int         w4;
-    uint32_t    base;
-    uint32_t    words;
-    uint32_t    stamp;
-} nrv_wmem_slot_t;
+    uint32_t      magic;
+    uint32_t      plan_id;
+    const void   *A;
+    uint32_t     *packed_w;
+    uint32_t     *packed_lo;
+    size_t        arena_off;
+    size_t        arena_bytes;
+    int32_t       M, K, lda, n_hint;
+    uint32_t      wflags, prec;
+    nrv_backend_t backend;
+    uint16_t      m_blocks, k_slabs, slab_words, cols_per_chunk, bpr;
+    uint32_t      pred_first, pred_next;
+    uint32_t      pred_w_words, pred_x_words, pred_jobs, pred_acc_reads;
+    uint8_t       loop_w_stat, bp_exact, use_incore;
+} nrv_plan_impl_t;
 
-static nrv_sys_caps_t  s_caps;
-static int             s_inited = 0;
-static nrv_dispatch_t  s_policy = NRV_DISPATCH_AUTO;
-static nrv_wmem_slot_t s_lru[NRV_LRU_SLOTS];
-static uint32_t        s_lru_clk = 1u;
+typedef char nrv_plan_size_chk[(sizeof(nrv_plan_impl_t) <= sizeof(nrv_plan_t)) ? 1 : -1];
+
+static uint32_t         s_default_arena[NRV_SYS_DEFAULT_ARENA_WORDS];
+static uint8_t         *s_arena_ptr = NULL;
+static size_t           s_arena_cap = 0u;
+static size_t           s_arena_top = 0u;
+static nrv_arena_slot_t s_arena_slots[NRV_ARENA_MAX_SLOTS];
+
+static nrv_caps_t       s_caps;
+static nrv_stats_t      s_stats;
+static nrv_cost_t       s_cost;
+static uint32_t         s_flags = 0u;
+static uint32_t       (*s_cyc_fn)(void) = NULL;
+static int              s_inited = 0;
+static uint32_t         s_next_plan_id = 1u;
+static uint32_t         s_wmem_owner_id = 0u;
+static uint32_t         s_cfu_owner_id = 0u;
 
 #if !defined(__riscv) || defined(NRV_SYS_ENABLE_MOCK_HAL)
-static nrv_sys_hal_t s_custom_hal;
-static int           s_use_custom_hal = 0;
+static nrv_sys_hal_t    s_custom_hal;
+static int              s_use_custom_hal = 0;
 #endif
 
-static const nrv_sys_hal_t *active_hal(void);
-
 /* ========================================================================= */
-/* Portable bit/rounding/unpack helpers                                      */
+/* Helpers: timing, packing, wrapping, arena                                 */
 /* ========================================================================= */
 
-static inline int32_t nib_lo_s(uint8_t b)
+static uint32_t read_cyc(void)
 {
-    return (int32_t)((int8_t)(uint8_t)(b << 4) >> 4);
+    if (s_cyc_fn)
+        return s_cyc_fn();
+#ifdef __riscv
+    uint32_t c;
+    __asm__ volatile("csrr %0, mcycle" : "=r"(c));
+    return c;
+#else
+    return 0u;
+#endif
 }
 
-static inline int32_t nib_hi_s(uint8_t b)
+static inline int32_t nib_lo_s(uint8_t b) { return (int32_t)((int8_t)(uint8_t)(b << 4) >> 4); }
+static inline int32_t nib_hi_s(uint8_t b) { return (int32_t)((int8_t)b >> 4); }
+
+static inline int32_t wrap_add32(int32_t a, int32_t b)
 {
-    return (int32_t)((int8_t)b >> 4);
+    return (int32_t)((uint32_t)a + (uint32_t)b);
 }
 
-static inline int64_t rshift_arith_s64(int64_t v, int s)
+static inline int32_t wrap_shl4_add32(int32_t hi, int32_t lo)
 {
-    if (s <= 0)
-        return v;
-    if (s >= 63)
-        return (v < 0) ? -1 : 0;
-    if (v >= 0)
-        return (int64_t)((uint64_t)v >> s);
-    return (int64_t)(~((~(uint64_t)v) >> s));
+    return (int32_t)(((uint32_t)hi << 4) + (uint32_t)lo);
 }
 
-static inline int8_t quant_clamp_s8(int32_t acc, int rshift, int32_t out_min, int32_t out_max)
-{
-    int64_t v = acc;
-    if (rshift > 0) {
-        v += ((int64_t)1 << (rshift - 1));
-        v = rshift_arith_s64(v, rshift);
-    } else if (rshift < 0) {
-        int ls = -rshift;
-        if (ls < 31)
-            v = (int64_t)((uint64_t)v << ls);
-    }
-    if (v < out_min)
-        v = out_min;
-    if (v > out_max)
-        v = out_max;
-    return (int8_t)v;
-}
-
-static inline uint32_t pack_s8_tile_word(const int8_t *row, int k0, int cols)
+static inline uint32_t pack_s8_4(const int8_t *row, int k0, int k_end)
 {
     uint32_t w = 0u;
-    if (!row)
+    if (!row || k0 >= k_end)
         return 0u;
-    if (k0 + 4 <= cols) {
+    if (k0 + 4 <= k_end) {
         memcpy(&w, row + k0, 4);
         return w;
     }
     for (int j = 0; j < 4; j++) {
         int k = k0 + j;
-        if (k < cols)
+        if (k < k_end)
             w |= (uint32_t)(uint8_t)row[k] << (8 * j);
     }
     return w;
 }
 
-static inline uint32_t pack_w4_tile_word(const uint8_t *pair_row, int k0, int cols)
+static inline uint32_t pack_u8_4(const uint8_t *row, int k0, int k_end)
 {
     uint32_t w = 0u;
-    if (!pair_row)
+    if (!row || k0 >= k_end)
         return 0u;
-    if (k0 + 4 <= cols) {
-        memcpy(&w, pair_row + k0, 4);
+    if (k0 + 4 <= k_end) {
+        memcpy(&w, row + k0, 4);
         return w;
     }
     for (int j = 0; j < 4; j++) {
         int k = k0 + j;
-        if (k < cols)
-            w |= (uint32_t)pair_row[k] << (8 * j);
+        if (k < k_end)
+            w |= (uint32_t)row[k] << (8 * j);
     }
     return w;
 }
 
+static void arena_reset(void *buf, size_t bytes)
+{
+    if (buf) {
+        uintptr_t p = (uintptr_t)buf;
+        uintptr_t aligned = (p + 3u) & ~(uintptr_t)3u;
+        size_t trim = (size_t)(aligned - p);
+        s_arena_ptr = (uint8_t *)aligned;
+        s_arena_cap = (bytes > trim) ? ((bytes - trim) & ~(size_t)3u) : 0u;
+    } else {
+        s_arena_ptr = (uint8_t *)s_default_arena;
+        s_arena_cap = sizeof(s_default_arena);
+    }
+    s_arena_top = 0u;
+    memset(s_arena_slots, 0, sizeof(s_arena_slots));
+}
+
+static void *arena_alloc(size_t bytes, size_t *off_out, size_t *bytes_out)
+{
+    size_t sz = (bytes + 3u) & ~(size_t)3u;
+    if (sz == 0u || s_arena_top + sz > s_arena_cap)
+        return NULL;
+    int slot = -1;
+    for (int i = 0; i < NRV_ARENA_MAX_SLOTS; i++) {
+        if (!s_arena_slots[i].used && s_arena_slots[i].bytes == 0u) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0)
+        return NULL;
+    size_t off = s_arena_top;
+    s_arena_slots[slot].off = off;
+    s_arena_slots[slot].bytes = sz;
+    s_arena_slots[slot].used = 1u;
+    s_arena_top += sz;
+    if (off_out)   *off_out = off;
+    if (bytes_out) *bytes_out = sz;
+    return (void *)(s_arena_ptr + off);
+}
+
+static void arena_free(size_t off, size_t bytes)
+{
+    if (bytes == 0u)
+        return;
+    for (int i = 0; i < NRV_ARENA_MAX_SLOTS; i++) {
+        if (s_arena_slots[i].used && s_arena_slots[i].off == off && s_arena_slots[i].bytes == bytes) {
+            s_arena_slots[i].used = 0u;
+            break;
+        }
+    }
+    /* Reclaim any contiguous dead tail back down toward zero. */
+    int shrunk = 1;
+    while (shrunk) {
+        shrunk = 0;
+        for (int i = 0; i < NRV_ARENA_MAX_SLOTS; i++) {
+            if (!s_arena_slots[i].used && s_arena_slots[i].bytes > 0u &&
+                s_arena_slots[i].off + s_arena_slots[i].bytes == s_arena_top) {
+                s_arena_top = s_arena_slots[i].off;
+                s_arena_slots[i].off = 0u;
+                s_arena_slots[i].bytes = 0u;
+                shrunk = 1;
+            }
+        }
+    }
+}
+
+static size_t arena_avail(void)
+{
+    return (s_arena_cap > s_arena_top) ? (s_arena_cap - s_arena_top) : 0u;
+}
+
 /* ========================================================================= */
-/* Portable C reference engines (always available, zero hardware deps)       */
+/* Reference CPU kernels (G1 exact mod-2^32 two's complement)                */
 /* ========================================================================= */
 
-static void cpu_matvec_strided(const void *W, int stride, const int8_t *x,
-                               const int32_t *bias, int32_t *y,
-                               int rows, int cols, int wbits, int add_to_y)
+static void cpu_matvec(const void *W, int32_t stride, const int8_t *x, int32_t *y,
+                       int32_t rows, int32_t cols, uint32_t prec)
 {
-    if (wbits == 4) {
+    if (prec == NRV_PREC_PACKED4) {
         const uint8_t *P = (const uint8_t *)W;
-        for (int r = 0; r < rows; r += 2) {
+        for (int32_t r = 0; r < rows; r += 2) {
             const uint8_t *pr = P + (size_t)(r >> 1) * (size_t)stride;
-            int32_t a0 = bias ? bias[r] : 0;
-            int32_t a1 = (bias && r + 1 < rows) ? bias[r + 1] : 0;
-            if (add_to_y) {
-                a0 += y[r];
-                if (r + 1 < rows)
-                    a1 += y[r + 1];
-            }
-            for (int c = 0; c < cols; c++) {
+            uint32_t a0 = 0u, a1 = 0u;
+            for (int32_t c = 0; c < cols; c++) {
                 int32_t xv = x[c];
                 uint8_t b = pr[c];
-                a0 += nib_lo_s(b) * xv;
-                a1 += nib_hi_s(b) * xv;
+                a0 += (uint32_t)(nib_lo_s(b) * xv);
+                a1 += (uint32_t)(nib_hi_s(b) * xv);
             }
-            y[r] = a0;
+            y[r] = (int32_t)a0;
             if (r + 1 < rows)
-                y[r + 1] = a1;
+                y[r + 1] = (int32_t)a1;
         }
         return;
     }
-
     const int8_t *S = (const int8_t *)W;
-    for (int r = 0; r < rows; r++) {
+    for (int32_t r = 0; r < rows; r++) {
         const int8_t *wr = S + (size_t)r * (size_t)stride;
-        int32_t acc = (add_to_y ? y[r] : 0) + (bias ? bias[r] : 0);
-        for (int c = 0; c < cols; c++)
-            acc += (int32_t)wr[c] * (int32_t)x[c];
-        y[r] = acc;
+        uint32_t acc = 0u;
+        for (int32_t c = 0; c < cols; c++)
+            acc += (uint32_t)((int32_t)wr[c] * (int32_t)x[c]);
+        y[r] = (int32_t)acc;
     }
 }
 
 /* ========================================================================= */
-/* Target hardware backends (Own SoC / LiteX VexRiscv / Host Mock)           */
+/* Hardware Abstraction Layer (Own SoC / LiteX VexRiscv / Host Sim)          */
 /* ========================================================================= */
 
 #if defined(__riscv) && !defined(NRV_TARGET_LITEX)
 
-static int own_probe(nrv_sys_caps_t *c)
+static int own_probe(nrv_caps_t *c)
 {
-    /* Probe NPU v2/v2.1 at slot 4 first before touching legacy NPU registers at same base. */
     uint32_t id = NRV_VMM_REG(NRV_ID);
     uint32_t info = NRV_VMM_REG(NRV_INFO);
     uint32_t n = (info >> 24) & 0xFFu;
     if (id == NRV_VMM_ID_VALUE && n >= 4u && n <= 16u) {
-        c->has_vmm = 1;
-        c->vmm_n = (uint16_t)n;
+        uint32_t feat = NRV_VMM_REG(NRV_FEATURES);
+        c->has_vmm = 1u;
+        c->vmm_n = (uint8_t)n;
         c->vmm_wmem_words = (uint16_t)((info >> 12) & 0xFFFu);
         c->vmm_xmem_words = (uint16_t)(info & 0xFFFu);
-        uint32_t feat = NRV_VMM_REG(NRV_FEATURES);
-        c->has_vmm_bp = (uint8_t)(((feat >> 24) >= 0x21u) && (feat & 1u));
-        c->vmm_pd = (uint16_t)((feat >> 16) & 0x3Fu);
-        c->primary_hw = c->has_vmm_bp ? NRV_HW_VMM_V2_1 : NRV_HW_VMM_V2;
+        c->has_bp = (uint8_t)(((feat >> 24) >= 0x21u) && (feat & 1u));
+        c->bp_pd = (uint8_t)((feat >> 16) & 0x3Fu);
         NRV_VMM_REG(NRV_XZP) = 0u;
         NRV_VMM_REG(NRV_XBASE) = 0u;
+        NRV_VMM_REG(NRV_STATUS) = NRV_ST_DONE;
     } else {
-        /* Slot 4 may be legacy 4x4 INT8 systolic array: confirm with an identity pass. */
         static const int8_t id4[NRV_NPU_DIM][NRV_NPU_DIM] = {
             {1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}
         };
-        static const int8_t vec4[NRV_NPU_DIM] = {1, -2, 3, -4};
-        int32_t out4[NRV_NPU_DIM] = {0, 0, 0, 0};
+        static const int8_t v4[NRV_NPU_DIM] = {1, -2, 3, -4};
+        int32_t o4[NRV_NPU_DIM] = {0, 0, 0, 0};
         nrv_npu_init();
-        if (nrv_npu_tile4(id4, vec4, NULL, out4) == NRV_NPU_OK &&
-            out4[0] == 1 && out4[1] == -2 && out4[2] == 3 && out4[3] == -4) {
-            c->has_legacy_npu = 1;
-            c->primary_hw = NRV_HW_LEGACY_NPU;
-        }
+        if (nrv_npu_tile4(id4, v4, NULL, o4) == NRV_NPU_OK &&
+            o4[0] == 1 && o4[1] == -2 && o4[2] == 3 && o4[3] == -4)
+            c->has_legacy_npu = 1u;
     }
     return 0;
 }
 
-static void own_vmm_write_wmem(uint32_t base, const uint32_t *src, size_t words)
+static void own_write_wmem(uint32_t base, const uint32_t *src, size_t words)
 {
     volatile uint32_t *d = (volatile uint32_t *)NRV_VMM_WMEM + base;
     for (size_t i = 0; i < words; i++)
         d[i] = src[i];
 }
 
-static void own_vmm_write_xmem(uint32_t base, const uint32_t *src, size_t words)
+static void own_write_xmem(uint32_t base, const uint32_t *src, size_t words)
 {
     volatile uint32_t *d = (volatile uint32_t *)NRV_VMM_XMEM + base;
     for (size_t i = 0; i < words; i++)
@@ -239,37 +304,28 @@ static int own_vmm_run_raw(uint32_t wbase, uint32_t xbase, uint32_t kt,
     NRV_VMM_REG(NRV_WBASE_A) = wbase;
     NRV_VMM_REG(NRV_ROWEN_A) = row_en;
     NRV_VMM_REG(NRV_NOUT_A) = (uint32_t)n_acc;
-    uint32_t ctrl = NRV_CTRL_START;
-    if (clear_acc)
-        ctrl |= NRV_CTRL_CLEAR_ACC;
-    if (w4)
-        ctrl |= NRV_CTRL_MODE_W4;
-    if (zskip)
-        ctrl |= NRV_CTRL_ZSKIP;
+    uint32_t ctrl = NRV_CTRL_START | (clear_acc ? NRV_CTRL_CLEAR_ACC : 0u) |
+                    (w4 ? NRV_CTRL_MODE_W4 : 0u) | (zskip ? NRV_CTRL_ZSKIP : 0u);
     NRV_VMM_REG(NRV_CTRL) = ctrl;
     uint32_t t = 0u;
-    while (!(NRV_VMM_REG(NRV_STATUS) & NRV_ST_DONE)) {
+    while (!(NRV_VMM_REG(NRV_STATUS) & NRV_ST_DONE))
         if (++t > NRV_VMM_TIMEOUT)
             return -1;
-    }
-    if (acc_out) {
+    if (acc_out)
         for (int i = 0; i < n_acc; i++)
             acc_out[i] = (int32_t)NRV_VMM_REG(NRV_ACC(i));
-    }
     NRV_VMM_REG(NRV_STATUS) = NRV_ST_DONE;
     return 0;
 }
 
-static int own_legacy_matvec(const int8_t *W, int stride, const int8_t *x,
-                             const int32_t *bias, int32_t *y, int M, int K)
+static int own_legacy_mv(const int8_t *W, int stride, const int8_t *x,
+                         const int32_t *bias, int32_t *y, int M, int K)
 {
-    if (stride == K)
-        return nrv_npu_matvec(W, x, bias, y, M, K) == NRV_NPU_OK ? 0 : -1;
     int8_t  tile[NRV_NPU_DIM][NRV_NPU_DIM];
     int8_t  xt[NRV_NPU_DIM];
     int32_t part[NRV_NPU_DIM];
     for (int m0 = 0; m0 < M; m0 += NRV_NPU_DIM) {
-        int32_t acc[NRV_NPU_DIM] = {0, 0, 0, 0};
+        uint32_t acc[NRV_NPU_DIM] = {0u, 0u, 0u, 0u};
         for (int k0 = 0; k0 < K; k0 += NRV_NPU_DIM) {
             for (int r = 0; r < NRV_NPU_DIM; r++) {
                 xt[r] = (k0 + r < K) ? x[k0 + r] : 0;
@@ -279,17 +335,16 @@ static int own_legacy_matvec(const int8_t *W, int stride, const int8_t *x,
             if (nrv_npu_tile4((const int8_t (*)[NRV_NPU_DIM])tile, xt, NULL, part) != NRV_NPU_OK)
                 return -1;
             for (int r = 0; r < NRV_NPU_DIM; r++)
-                acc[r] += part[r];
+                acc[r] += (uint32_t)part[r];
         }
         for (int r = 0; r < NRV_NPU_DIM && m0 + r < M; r++)
-            y[m0 + r] = acc[r] + (bias ? bias[m0 + r] : 0);
+            y[m0 + r] = (int32_t)(acc[r] + (uint32_t)(bias ? bias[m0 + r] : 0));
     }
     return 0;
 }
 
 static const nrv_sys_hal_t s_builtin_hal = {
-    own_probe, own_vmm_write_wmem, own_vmm_write_xmem, NULL,
-    own_vmm_run_raw, NULL, own_legacy_matvec
+    own_probe, own_write_wmem, own_write_xmem, NULL, own_vmm_run_raw, NULL, own_legacy_mv
 };
 
 #elif defined(__riscv) && defined(NRV_TARGET_LITEX)
@@ -300,40 +355,38 @@ static const nrv_sys_hal_t s_builtin_hal = {
 #define LITEX_XMEM   ((volatile uint32_t *)(NRV_VMM_BASE + 2u * LITEX_MEMWIN))
 #endif
 
-static int litex_probe(nrv_sys_caps_t *c)
+static int litex_probe(nrv_caps_t *c)
 {
 #if defined(NRV_HAS_CFU)
     if (cfu_id() == 0x4E524346u) {
-        c->has_cfu = 1;
+        c->has_cfu = 1u;
         c->cfu_wbuf_words = 256u;
         (void)cfu_set_xzp(0);
         (void)cfu_set_acc(0, 0);
-        c->primary_hw = NRV_HW_CFU;
     }
 #endif
 #ifdef VMM_BASE
     if (NRV_VMM_REG(NRV_ID) == 0x4E525632u) {
         uint32_t info = NRV_VMM_REG(NRV_INFO);
         uint32_t feat = NRV_VMM_REG(NRV_FEATURES);
-        c->has_vmm = 1;
-        c->vmm_n = (uint16_t)((info >> 24) & 0xFFu);
+        c->has_vmm = 1u;
+        c->vmm_n = (uint8_t)((info >> 24) & 0xFFu);
         c->vmm_wmem_words = (uint16_t)((info >> 12) & 0xFFFu);
         c->vmm_xmem_words = (uint16_t)(info & 0xFFFu);
-        c->has_vmm_bp = (uint8_t)(((feat >> 24) >= 0x21u) && (feat & 1u));
-        c->vmm_pd = (uint16_t)((feat >> 16) & 0x3Fu);
+        c->has_bp = (uint8_t)(((feat >> 24) >= 0x21u) && (feat & 1u));
+        c->bp_pd = (uint8_t)((feat >> 16) & 0x3Fu);
 #ifdef CSR_NRV_DMA_READER_BASE_ADDR
-        c->has_dma = 1;
+        c->has_dma = 1u;
 #endif
         NRV_VMM_REG(NRV_XZP) = 0u;
         NRV_VMM_REG(NRV_XBASE) = 0u;
         NRV_VMM_REG(NRV_STATUS) = NRV_ST_DONE;
-        c->primary_hw = c->has_vmm_bp ? NRV_HW_VMM_V2_1 : NRV_HW_VMM_V2;
     }
 #endif
     return 0;
 }
 
-static void litex_vmm_write_wmem(uint32_t base, const uint32_t *src, size_t words)
+static void litex_write_wmem(uint32_t base, const uint32_t *src, size_t words)
 {
 #ifdef VMM_BASE
     volatile uint32_t *d = LITEX_WMEM + base;
@@ -344,7 +397,7 @@ static void litex_vmm_write_wmem(uint32_t base, const uint32_t *src, size_t word
 #endif
 }
 
-static void litex_vmm_write_xmem(uint32_t base, const uint32_t *src, size_t words)
+static void litex_write_xmem(uint32_t base, const uint32_t *src, size_t words)
 {
 #ifdef VMM_BASE
     volatile uint32_t *d = LITEX_XMEM + base;
@@ -356,7 +409,7 @@ static void litex_vmm_write_xmem(uint32_t base, const uint32_t *src, size_t word
 }
 
 #ifdef CSR_NRV_DMA_READER_BASE_ADDR
-static void litex_vmm_dma_wmem(uint32_t base, const uint32_t *src, size_t words)
+static void litex_dma_wmem(uint32_t base, const uint32_t *src, size_t words)
 {
 #ifdef VMM_BASE
     nrv_dma_writer_enable_write(0);
@@ -388,19 +441,13 @@ static int litex_vmm_run_raw(uint32_t wbase, uint32_t xbase, uint32_t kt,
     NRV_VMM_REG(NRV_WBASE_A) = wbase;
     NRV_VMM_REG(NRV_ROWEN_A) = row_en;
     NRV_VMM_REG(NRV_NOUT_A) = (uint32_t)n_acc;
-    uint32_t ctrl = NRV_CTRL_START;
-    if (clear_acc)
-        ctrl |= NRV_CTRL_CLEAR_ACC;
-    if (w4)
-        ctrl |= NRV_CTRL_MODE_W4;
-    if (zskip)
-        ctrl |= NRV_CTRL_ZSKIP;
+    uint32_t ctrl = NRV_CTRL_START | (clear_acc ? NRV_CTRL_CLEAR_ACC : 0u) |
+                    (w4 ? NRV_CTRL_MODE_W4 : 0u) | (zskip ? NRV_CTRL_ZSKIP : 0u);
     NRV_VMM_REG(NRV_CTRL) = ctrl;
     while (!(NRV_VMM_REG(NRV_STATUS) & NRV_ST_DONE)) { }
-    if (acc_out) {
+    if (acc_out)
         for (int i = 0; i < n_acc; i++)
             acc_out[i] = (int32_t)NRV_VMM_REG(NRV_ACC(i));
-    }
     NRV_VMM_REG(NRV_STATUS) = NRV_ST_DONE;
     return 0;
 #else
@@ -410,13 +457,8 @@ static int litex_vmm_run_raw(uint32_t wbase, uint32_t xbase, uint32_t kt,
 #endif
 }
 
-#if defined(NRV_HAS_CFU)
-static const void *s_cfu_wptr;
-static int         s_cfu_wrows, s_cfu_wcols, s_cfu_wstride;
-#endif
-
-static void litex_cfu_matvec(const void *W, int stride, const int8_t *x, int32_t *acc,
-                             int rows, int cols, int wbits, int reuse)
+static void litex_cfu_mv(const void *W, int stride, const int8_t *x, int32_t *acc,
+                         int rows, int cols, int wbits, int reuse)
 {
 #if defined(NRV_HAS_CFU)
     int kt = (cols + 3) >> 2;
@@ -425,72 +467,63 @@ static void litex_cfu_matvec(const void *W, int stride, const int8_t *x, int32_t
         for (int p = 0; p < (rows + 1) / 2; p++) {
             const uint8_t *row = P + (size_t)p * (size_t)stride;
             (void)cfu_set_acc(0, 0);
-            for (int k = 0; k < kt; k++) {
-                uint32_t xv = pack_s8_tile_word(x, 4 * k, cols);
-                uint32_t wv = pack_w4_tile_word(row, 4 * k, cols);
-                (void)cfu_mac4_w4(xv, wv);
-            }
+            for (int k = 0; k < kt; k++)
+                (void)cfu_mac4_w4(pack_s8_4(x, 4 * k, cols), pack_u8_4(row, 4 * k, cols));
             acc[2 * p] = (int32_t)cfu_get_acc0();
             if (2 * p + 1 < rows)
                 acc[2 * p + 1] = (int32_t)cfu_get_acc1();
         }
         return;
     }
-
     const int8_t *S = (const int8_t *)W;
-    if (reuse > 1 && rows * kt <= 256) {
-        if (s_cfu_wptr != W || s_cfu_wrows != rows || s_cfu_wcols != cols || s_cfu_wstride != stride) {
+    /* Note: reuse > 1 here is gated strictly by explicit NRV_W_CONST plan_id check in caller. */
+    if (reuse > 0 && rows * kt <= 256) {
+        if (reuse == 2) {
             int idx = 0;
             for (int r = 0; r < rows; r++) {
                 const int8_t *wr = S + (size_t)r * (size_t)stride;
                 for (int k = 0; k < kt; k++, idx++)
-                    (void)cfu_wbuf_write(idx, pack_s8_tile_word(wr, 4 * k, cols));
+                    (void)cfu_wbuf_write(idx, pack_s8_4(wr, 4 * k, cols));
             }
-            s_cfu_wptr = W;
-            s_cfu_wrows = rows;
-            s_cfu_wcols = cols;
-            s_cfu_wstride = stride;
         }
         (void)cfu_wbuf_setptr(0);
         for (int r = 0; r < rows; r++) {
-            uint32_t sum = cfu_mac4_buf_first(pack_s8_tile_word(x, 0, cols));
+            uint32_t sum = cfu_mac4_buf_first(pack_s8_4(x, 0, cols));
             for (int k = 1; k < kt; k++)
-                sum = cfu_mac4_buf(pack_s8_tile_word(x, 4 * k, cols));
+                sum = cfu_mac4_buf(pack_s8_4(x, 4 * k, cols));
             acc[r] = (int32_t)sum;
         }
         return;
     }
-
     for (int r = 0; r < rows; r++) {
         const int8_t *wr = S + (size_t)r * (size_t)stride;
         uint32_t sum = 0u;
         (void)cfu_set_acc(0, 0);
         for (int k = 0; k < kt; k++)
-            sum = cfu_mac4(pack_s8_tile_word(x, 4 * k, cols),
-                           pack_s8_tile_word(wr, 4 * k, cols));
+            sum = cfu_mac4(pack_s8_4(x, 4 * k, cols), pack_s8_4(wr, 4 * k, cols));
         acc[r] = (int32_t)sum;
     }
 #else
     (void)reuse;
-    cpu_matvec_strided(W, stride, x, NULL, acc, rows, cols, wbits, 0);
+    cpu_matvec(W, stride, x, acc, rows, cols, wbits == 4 ? NRV_PREC_PACKED4 : NRV_PREC_EXACT);
 #endif
 }
 
 static const nrv_sys_hal_t s_builtin_hal = {
-    litex_probe, litex_vmm_write_wmem, litex_vmm_write_xmem,
+    litex_probe, litex_write_wmem, litex_write_xmem,
 #ifdef CSR_NRV_DMA_READER_BASE_ADDR
-    litex_vmm_dma_wmem,
+    litex_dma_wmem,
 #else
     NULL,
 #endif
-    litex_vmm_run_raw, litex_cfu_matvec, NULL
+    litex_vmm_run_raw, litex_cfu_mv, NULL
 };
 
-#else  /* Host / generic fallback */
+#else
 
-static int host_probe(nrv_sys_caps_t *c)
+static int host_probe(nrv_caps_t *c)
 {
-    c->primary_hw = NRV_HW_CPU;
+    (void)c;
     return 0;
 }
 
@@ -510,58 +543,85 @@ static const nrv_sys_hal_t *active_hal(void)
 }
 
 /* ========================================================================= */
-/* Lifecycle, telemetry & LRU WMEM cache                                     */
+/* Cost model & calibration (fit.py ranking features)                        */
 /* ========================================================================= */
 
-void nrv_sys_invalidate(void)
+static void load_default_cost(nrv_cost_t *c)
 {
-    memset(s_lru, 0, sizeof(s_lru));
-    s_lru_clk = 1u;
-#if defined(__riscv) && defined(NRV_TARGET_LITEX) && defined(NRV_HAS_CFU)
-    s_cfu_wptr = NULL;
-    s_cfu_wrows = 0;
-    s_cfu_wcols = 0;
-    s_cfu_wstride = 0;
-#endif
+    /* Calibrated defaults grounded on litex/RESULTS_v2.md & evidence/fit.py (scaled x16). */
+    c->cpu_per_mac_x16    = 170u;   /* ~10.6 cyc/MAC scalar RV32IM C loop */
+    c->cfu_per_mac_x16    = 34u;    /* ~2.1 cyc/MAC streamed CFU (4 MAC/inst) */
+    c->cfu_ragged_x16     = 234u;   /* ~14.6 cyc/MAC unaligned/ragged CFU penalty */
+    c->vmm_per_job        = 180u;   /* START + poll + ACC read + loop overhead */
+    c->vmm_per_w_word_pio = 18u;
+    c->vmm_per_w_word_dma = 6u;
+    c->vmm_dma_setup      = 120u;
+    c->vmm_per_x_word     = 36u;
+    c->fixed_cpu          = 40u;
+    c->fixed_cfu          = 160u;
+    c->fixed_vmm          = 350u;
 }
 
-void nrv_sys_reset_stats(void)
+const nrv_cost_t *nrv_sys_cost(void)
 {
-    s_caps.cpu_calls = 0u;
-    s_caps.cfu_calls = 0u;
-    s_caps.vmm_calls = 0u;
-    s_caps.legacy_calls = 0u;
-    s_caps.cache_hits = 0u;
-    s_caps.cache_misses = 0u;
-    s_caps.vmm_uploads = 0u;
+    return &s_cost;
 }
 
-int nrv_sys_init(nrv_sys_caps_t *caps_out)
+void nrv_sys_set_cost(const nrv_cost_t *c)
 {
-    if (!s_inited) {
-        memset(&s_caps, 0, sizeof(s_caps));
-        nrv_sys_invalidate();
-        const nrv_sys_hal_t *hal = active_hal();
-        if (hal && hal->probe)
-            (void)hal->probe(&s_caps);
-        if (s_caps.has_vmm && s_caps.vmm_n == 0u)
-            s_caps.vmm_n = NRV_VMM_FIXED_N;
-        s_inited = 1;
-    }
-    if (caps_out)
-        *caps_out = s_caps;
-    return (int)s_caps.primary_hw;
+    if (c)
+        s_cost = *c;
 }
 
-const nrv_sys_caps_t *nrv_sys_caps(void)
+const nrv_stats_t *nrv_sys_stats(void)
+{
+    return &s_stats;
+}
+
+void nrv_sys_stats_clear(void)
+{
+    memset(&s_stats, 0, sizeof(s_stats));
+}
+
+const char *nrv_sys_backend_name(nrv_backend_t b)
+{
+    static const char *const names[] = { "AUTO", "CPU", "TIGHT", "LOOSE" };
+    return ((unsigned)b < 4u) ? names[b] : "UNKNOWN";
+}
+
+/* ========================================================================= */
+/* Lifecycle & calibration                                                   */
+/* ========================================================================= */
+
+nrv_status_t nrv_sys_init(const nrv_cfg_t *cfg)
+{
+    memset(&s_caps, 0, sizeof(s_caps));
+    memset(&s_stats, 0, sizeof(s_stats));
+    load_default_cost(&s_cost);
+    s_wmem_owner_id = 0u;
+    s_cfu_owner_id = 0u;
+    s_flags = cfg ? cfg->flags : 0u;
+    s_cyc_fn = cfg ? cfg->cycle_counter : NULL;
+    arena_reset(cfg ? cfg->arena : NULL, cfg ? cfg->arena_bytes : 0u);
+
+    const nrv_sys_hal_t *hal = active_hal();
+    if (hal && hal->probe)
+        (void)hal->probe(&s_caps);
+    if (s_caps.has_vmm && s_caps.vmm_n == 0u)
+        s_caps.vmm_n = NRV_VMM_FIXED_N;
+    s_inited = 1;
+
+    if (s_flags & NRV_F_CALIBRATE)
+        (void)nrv_sys_calibrate();
+    return NRV_OK;
+}
+
+const nrv_caps_t *nrv_sys_caps(void)
 {
     if (!s_inited)
         (void)nrv_sys_init(NULL);
     return &s_caps;
 }
-
-void nrv_sys_set_dispatch(nrv_dispatch_t policy) { s_policy = policy; }
-nrv_dispatch_t nrv_sys_get_dispatch(void) { return s_policy; }
 
 #if !defined(__riscv) || defined(NRV_SYS_ENABLE_MOCK_HAL)
 void nrv_sys_set_hal(const nrv_sys_hal_t *hal)
@@ -573,895 +633,1135 @@ void nrv_sys_set_hal(const nrv_sys_hal_t *hal)
         memset(&s_custom_hal, 0, sizeof(s_custom_hal));
         s_use_custom_hal = 0;
     }
-    s_inited = 0;
     (void)nrv_sys_init(NULL);
 }
 #endif
 
-const char *nrv_sys_hw_name(nrv_hw_t hw)
-{
-    static const char *const names[] = {
-        "CPU", "LEGACY_NPU_4x4", "VEXRISCV_CFU", "NPU_V2", "NPU_V2_1"
-    };
-    return ((unsigned)hw < 5u) ? names[hw] : "UNKNOWN";
-}
-
-const char *nrv_sys_dispatch_name(nrv_dispatch_t d)
-{
-    static const char *const names[] = {
-        "AUTO", "CPU", "SYSTOLIC", "CFU", "VMM", "LEGACY_NPU"
-    };
-    return ((unsigned)d < 6u) ? names[d] : "UNKNOWN";
-}
-
-/* ========================================================================= */
-/* Calibrated workload-aware cost model                                      */
-/* ========================================================================= */
-
-nrv_dispatch_t nrv_sys_choose(int rows, int cols, int calls_hint, int packed_w4)
+nrv_status_t nrv_sys_calibrate(void)
 {
     if (!s_inited)
-        (void)nrv_sys_init(NULL);
+        return NRV_E_STATE;
+    if (s_flags & NRV_F_CPU_ONLY)
+        return NRV_OK;
 
-    int calls = calls_hint > 0 ? calls_hint : 1;
-    int macs = rows * cols;
-    int kt = (cols + 3) >> 2;
-    int mrows = packed_w4 ? ((rows + 1) >> 1) : rows;
+    static const int8_t pA[16 * 16] = { 1, -2, 3, -4, 5 };
+    static const int8_t pX[16] = { 2, 1, -1, 3 };
+    int32_t pY[16];
 
-    if (s_policy == NRV_DISPATCH_CPU)
-        return NRV_DISPATCH_CPU;
-    if (s_policy == NRV_DISPATCH_CFU)
-        return s_caps.has_cfu ? NRV_DISPATCH_CFU : NRV_DISPATCH_CPU;
-    if (s_policy == NRV_DISPATCH_VMM)
-        return s_caps.has_vmm ? NRV_DISPATCH_VMM : NRV_DISPATCH_CPU;
-    if (s_policy == NRV_DISPATCH_LEGACY_NPU)
-        return s_caps.has_legacy_npu ? NRV_DISPATCH_LEGACY_NPU : NRV_DISPATCH_CPU;
-    if (s_policy == NRV_DISPATCH_SYSTOLIC) {
-        if (s_caps.has_vmm)
-            return NRV_DISPATCH_VMM;
-        if (s_caps.has_cfu)
-            return NRV_DISPATCH_CFU;
-        if (s_caps.has_legacy_npu)
-            return NRV_DISPATCH_LEGACY_NPU;
-        return NRV_DISPATCH_CPU;
+    uint32_t t0 = read_cyc();
+    cpu_matvec(pA, 16, pX, pY, 16, 16, NRV_PREC_EXACT);
+    uint32_t t_cpu = read_cyc() - t0;
+    /* Reject absent, stub, or impossibly coarse counters (<1 cyc/MAC for 256 MACs). */
+    if (t_cpu < 256u)
+        return NRV_OK;
+
+    uint32_t per_mac_x16 = (t_cpu * 16u) / 256u;
+    if (per_mac_x16 >= 16u)
+        s_cost.cpu_per_mac_x16 = per_mac_x16;
+
+    const nrv_sys_hal_t *hal = active_hal();
+    if (s_caps.has_cfu && hal->cfu_matvec) {
+        t0 = read_cyc();
+        hal->cfu_matvec(pA, 16, pX, pY, 16, 16, 8, 0);
+        uint32_t t_cfu = read_cyc() - t0;
+        uint32_t cfu_x16 = (t_cfu * 16u) / 256u;
+        if (cfu_x16 >= 4u)
+            s_cost.cfu_per_mac_x16 = cfu_x16;
+
+        t0 = read_cyc();
+        hal->cfu_matvec(pA, 16, pX, pY, 16, 15, 8, 0);
+        uint32_t t_rag = read_cyc() - t0;
+        uint32_t rag_x16 = (t_rag * 16u) / 240u;
+        if (rag_x16 >= 4u)
+            s_cost.cfu_ragged_x16 = rag_x16;
     }
 
-    /* NRV_DISPATCH_AUTO: prevent small-matrix slowdowns established in Dec 2026 & RESULTS_v2 */
-    if (!s_caps.has_cfu && !s_caps.has_vmm && !s_caps.has_legacy_npu)
-        return NRV_DISPATCH_CPU;
+    if (s_caps.has_vmm && hal->vmm_write_wmem && hal->vmm_write_xmem && hal->vmm_run_raw) {
+        uint32_t zw[16];
+        uint32_t zx[4];
+        memset(zw, 0, sizeof(zw));
+        memset(zx, 0, sizeof(zx));
+        s_wmem_owner_id = 0u;
+        t0 = read_cyc();
+        hal->vmm_write_wmem(0u, zw, 16u);
+        uint32_t tw = read_cyc() - t0;
+        t0 = read_cyc();
+        hal->vmm_write_xmem(0u, zx, 4u);
+        uint32_t tx = read_cyc() - t0;
+        t0 = read_cyc();
+        (void)hal->vmm_run_raw(0u, 0u, 4u, 0xFu, 0, 1, 0, pY, 4);
+        uint32_t tj = read_cyc() - t0;
+        if (tw > 0u) s_cost.vmm_per_w_word_pio = (tw + 8u) / 16u;
+        if (tx > 0u) s_cost.vmm_per_x_word     = (tx + 2u) / 4u;
+        if (tj > 28u) s_cost.vmm_per_job       = tj - 28u;
+    }
+    return NRV_OK;
+}
 
-    if (s_caps.has_cfu && s_caps.has_vmm) {
-        int n = s_caps.vmm_n ? (int)s_caps.vmm_n : NRV_VMM_FIXED_N;
-        int tile_words = ((mrows + n - 1) / n) * kt * n;
-        if (packed_w4) {
-            /* Fixed RESULTS_v2 policy gap: CFU lacks W4 WBUF -> reused packed W4 favors VMM */
-            if (calls > 1 && tile_words <= (int)s_caps.vmm_wmem_words && kt <= (int)s_caps.vmm_xmem_words)
-                return NRV_DISPATCH_VMM;
-            return (macs >= 32) ? NRV_DISPATCH_CFU : NRV_DISPATCH_CPU;
+/* ========================================================================= */
+/* Bit-exact packing primitives                                              */
+/* ========================================================================= */
+
+static int scan_bp_range_ok(const int8_t *A, int32_t M, int32_t K, int32_t lda)
+{
+    for (int32_t m = 0; m < M; m++) {
+        const int8_t *row = A + (size_t)m * (size_t)lda;
+        for (int32_t k = 0; k < K; k++) {
+            int v = row[k];
+            if (v < -119 || v > 119)
+                return 0;
         }
-        if (calls > 1 && rows * kt <= (int)s_caps.cfu_wbuf_words && cols < NRV_HYB_LOOSE_MIN_COLS)
-            return NRV_DISPATCH_CFU;
-        if (calls > 1 && tile_words <= (int)s_caps.vmm_wmem_words && cols >= NRV_HYB_LOOSE_MIN_COLS)
-            return NRV_DISPATCH_VMM;
-        if (macs >= NRV_HYB_DMA_MIN_WEIGHTS)
-            return NRV_DISPATCH_VMM;
-        return (macs >= 24) ? NRV_DISPATCH_CFU : NRV_DISPATCH_CPU;
     }
-
-    if (s_caps.has_cfu)
-        return (macs >= 24) ? NRV_DISPATCH_CFU : NRV_DISPATCH_CPU;
-
-    if (s_caps.has_vmm) {
-        /* Avoid bus setup overhead on tiny single-use vectors (DHT 2x16 / tiny FC). */
-        if (macs < NRV_OWN_VMM_MIN_MACS && (calls < 4 || macs < 32))
-            return NRV_DISPATCH_CPU;
-        return NRV_DISPATCH_VMM;
-    }
-
-    /* Legacy MMIO 4x4 array is 0.73x slower on 16x16 GEMV due to per-tile PIO setup; keep AUTO on CPU
-     * unless caller explicitly selects NRV_DISPATCH_LEGACY_NPU / NRV_DISPATCH_SYSTOLIC. */
-    return NRV_DISPATCH_CPU;
+    return 1;
 }
 
-/* ========================================================================= */
-/* Matrix descriptors & offline/scratch packing                              */
-/* ========================================================================= */
-
-size_t nrv_mat_pack_words(int rows, int cols, int wbits)
+static inline uint8_t split_bp_pair(int w0, int w1, int hi_plane)
 {
-    int n = s_caps.vmm_n ? (int)s_caps.vmm_n : NRV_VMM_FIXED_N;
-    int mrows = (wbits == 4) ? ((rows + 1) >> 1) : rows;
-    int kt = (cols + 3) >> 2;
-    return (size_t)((mrows + n - 1) / n) * (size_t)kt * (size_t)n;
+    int h0 = (w0 + 8) >> 4, h1 = (w1 + 8) >> 4;
+    if (hi_plane)
+        return (uint8_t)(((uint32_t)(h1 & 0xF) << 4) | (uint32_t)(h0 & 0xF));
+    int l0 = w0 - 16 * h0, l1 = w1 - 16 * h1;
+    return (uint8_t)(((uint32_t)(l1 & 0xF) << 4) | (uint32_t)(l0 & 0xF));
 }
 
-nrv_mat_t nrv_mat_bind(const int8_t *W, int rows, int cols, int calls_hint)
+static void pack_vmm_block(const void *A, int32_t lda, int32_t M, int32_t r0,
+                           int32_t k0, int32_t k1, int n_arr,
+                           int is_p4, int is_bp_split, int hi_plane, uint32_t *dst)
 {
-    nrv_mat_t m;
-    m.data = W;
-    m.rows = rows;
-    m.cols = cols;
-    m.wbits = 8;
-    m.calls_hint = calls_hint > 0 ? calls_hint : 1;
-    m.pack_buf = NULL;
-    m.pack_words = 0u;
-    return m;
-}
-
-nrv_mat_t nrv_mat_bind_packed4(const uint8_t *W_packed, int rows, int cols, int calls_hint)
-{
-    nrv_mat_t m;
-    m.data = W_packed;
-    m.rows = rows;
-    m.cols = cols;
-    m.wbits = 4;
-    m.calls_hint = calls_hint > 0 ? calls_hint : 1;
-    m.pack_buf = NULL;
-    m.pack_words = 0u;
-    return m;
-}
-
-int nrv_mat_prepare(nrv_mat_t *mat, uint32_t *scratch, size_t scratch_words)
-{
-    if (!mat || !mat->data || !scratch)
-        return -1;
-    size_t need = nrv_mat_pack_words(mat->rows, mat->cols, mat->wbits);
-    if (scratch_words < need)
-        return -1;
-    int n = s_caps.vmm_n ? (int)s_caps.vmm_n : NRV_VMM_FIXED_N;
-    int mrows = (mat->wbits == 4) ? ((mat->rows + 1) >> 1) : mat->rows;
-    int kt = (mat->cols + 3) >> 2;
-    int nb = (mrows + n - 1) / n;
-    uint32_t *d = scratch;
-    if (mat->wbits == 4) {
-        const uint8_t *P = (const uint8_t *)mat->data;
-        for (int b = 0; b < nb; b++)
-            for (int k = 0; k < kt; k++)
-                for (int r = 0; r < n; r++) {
-                    int mr = b * n + r;
-                    const uint8_t *row = (mr < mrows) ? (P + (size_t)mr * (size_t)mat->cols) : NULL;
-                    *d++ = pack_w4_tile_word(row, 4 * k, mat->cols);
+    int32_t kt = (k1 - k0 + 3) / 4;
+    for (int32_t kt_i = 0; kt_i < kt; kt_i++) {
+        for (int r = 0; r < n_arr; r++) {
+            uint32_t word = 0u;
+            if (is_bp_split) {
+                const int8_t *S = (const int8_t *)A;
+                int32_t c0 = r0 * 2 + 2 * r;
+                int32_t c1 = c0 + 1;
+                for (int j = 0; j < 4; j++) {
+                    int32_t c = k0 + 4 * kt_i + j;
+                    if (c < k1) {
+                        int w0 = (c0 < M) ? S[(size_t)c0 * (size_t)lda + c] : 0;
+                        int w1 = (c1 < M) ? S[(size_t)c1 * (size_t)lda + c] : 0;
+                        word |= (uint32_t)split_bp_pair(w0, w1, hi_plane) << (8 * j);
+                    }
                 }
-    } else {
-        const int8_t *S = (const int8_t *)mat->data;
-        for (int b = 0; b < nb; b++)
-            for (int k = 0; k < kt; k++)
-                for (int r = 0; r < n; r++) {
-                    int mr = b * n + r;
-                    const int8_t *row = (mr < mrows) ? (S + (size_t)mr * (size_t)mat->cols) : NULL;
-                    *d++ = pack_s8_tile_word(row, 4 * k, mat->cols);
-                }
+            } else if (is_p4) {
+                const uint8_t *P = (const uint8_t *)A;
+                int32_t mrows = (M + 1) / 2;
+                int32_t mr = r0 + r;
+                if (mr < mrows)
+                    word = pack_u8_4(P + (size_t)mr * (size_t)lda, k0 + 4 * kt_i, k1);
+            } else {
+                const int8_t *S = (const int8_t *)A;
+                int32_t mr = r0 + r;
+                if (mr < M)
+                    word = pack_s8_4(S + (size_t)mr * (size_t)lda, k0 + 4 * kt_i, k1);
+            }
+            dst[kt_i * n_arr + r] = word;
+        }
     }
-    mat->pack_buf = scratch;
-    mat->pack_words = need;
-    return 0;
 }
 
-/* ========================================================================= */
-/* NPU v2/v2.1 VMM execution engine (resident LRU + arbitrary M & K tiling)  */
-/* ========================================================================= */
-
-static void vmm_upload_x_slice(const nrv_sys_hal_t *hal, const int8_t *x, int k_off, int k_end)
+static void write_w_block_to_vmm(const nrv_sys_hal_t *hal, const void *A, int32_t lda, int32_t M,
+                                 int32_t r0, int32_t k0, int32_t k1, int n_arr,
+                                 int is_p4, int is_bp_split, int hi_plane, uint32_t wbase)
 {
-    int len = k_end - k_off;
-    int kt = (len + 3) >> 2;
     uint32_t buf[64];
-    int pos = 0;
-    uint32_t xbase = 0u;
-    const int8_t *xp = x + k_off;
-    for (int k = 0; k < kt; k++) {
-        buf[pos++] = pack_s8_tile_word(xp, 4 * k, len);
-        if (pos == 64 || k + 1 == kt) {
-            hal->vmm_write_xmem(xbase, buf, (size_t)pos);
-            xbase += (uint32_t)pos;
+    int32_t kt = (k1 - k0 + 3) / 4;
+    int32_t max_kt = (int32_t)(sizeof(buf) / sizeof(buf[0])) / n_arr;
+    int32_t off = 0;
+    while (off < kt) {
+        int32_t chunk_kt = kt - off;
+        if (chunk_kt > max_kt)
+            chunk_kt = max_kt;
+        int32_t ck0 = k0 + 4 * off;
+        int32_t ck1 = ck0 + 4 * chunk_kt;
+        if (ck1 > k1)
+            ck1 = k1;
+        pack_vmm_block(A, lda, M, r0, ck0, ck1, n_arr, is_p4, is_bp_split, hi_plane, buf);
+        hal->vmm_write_wmem(wbase + (uint32_t)(off * n_arr), buf, (size_t)(chunk_kt * n_arr));
+        off += chunk_kt;
+    }
+}
+
+static void write_x_slice_to_vmm(const nrv_sys_hal_t *hal, const int8_t *x, int32_t k0, int32_t k1,
+                                 uint32_t xbase)
+{
+    uint32_t buf[64];
+    int32_t kt = (k1 - k0 + 3) / 4;
+    int32_t pos = 0;
+    uint32_t dst = xbase;
+    for (int32_t i = 0; i < kt; i++) {
+        buf[pos++] = pack_s8_4(x, k0 + 4 * i, k1);
+        if (pos == 64 || i + 1 == kt) {
+            hal->vmm_write_xmem(dst, buf, (size_t)pos);
+            dst += (uint32_t)pos;
             pos = 0;
         }
     }
 }
 
-static void vmm_upload_w_block(const nrv_sys_hal_t *hal, const void *W, int stride,
-                               int w4, int b, int n, int mrows,
-                               int k0_idx, int kt_here, int k_valid_cols,
-                               uint32_t wbase, const uint32_t *prepack_blk)
+/* ========================================================================= */
+/* Planner: tiling geometry, traffic selector, cost prediction               */
+/* ========================================================================= */
+
+static uint32_t sat_u32(uint64_t v) { return v > 0xFFFFFFFFULL ? 0xFFFFFFFFu : (uint32_t)v; }
+
+typedef struct {
+    uint16_t m_blocks, k_slabs, slab_words, cb, bpr;
+    uint32_t w_words_first, w_words_next, x_words, acc_reads, jobs;
+    uint32_t cyc_first, cyc_next;
+    uint8_t  w_stat, use_incore;
+} loose_model_t;
+
+static void model_loose(int32_t M, int32_t K, int32_t N_vec, int is_const, int use_w4,
+                        loose_model_t *m)
 {
-    if (prepack_blk && hal->vmm_dma_wmem && k0_idx == 0) {
-        hal->vmm_dma_wmem(wbase, prepack_blk, (size_t)(kt_here * n));
-        s_caps.vmm_uploads++;
+    memset(m, 0, sizeof(*m));
+    int n_arr = s_caps.vmm_n ? (int)s_caps.vmm_n : NRV_VMM_FIXED_N;
+    int xcap  = (int)s_caps.vmm_xmem_words;
+    int wcap  = (int)s_caps.vmm_wmem_words;
+    int mrows = use_w4 ? ((M + 1) / 2) : M;
+    int nb    = (mrows + n_arr - 1) / n_arr;
+    int kt    = (K + 3) / 4;
+    int ks_max = wcap / n_arr;
+    if (xcap < ks_max) ks_max = xcap;
+    if (ks_max < 1)    ks_max = 1;
+
+    int S = (kt + ks_max - 1) / ks_max;
+    int ks_peak = (kt + S - 1) / S;
+    int cb = xcap / ks_peak;
+    if (cb > N_vec) cb = N_vec;
+    if (cb < 1)     cb = 1;
+    int bpr = wcap / (n_arr * ks_peak);
+    if (bpr < 1) bpr = 1;
+
+    uint64_t jobs_tot   = (uint64_t)S * (uint64_t)nb * (uint64_t)N_vec;
+    uint64_t array_cyc  = (uint64_t)kt * (uint64_t)nb * (uint64_t)N_vec * (uint64_t)(n_arr + 3);
+
+    /* Strategy 1: W-stationary host-acc */
+    uint64_t n_w_batches = (uint64_t)((nb + bpr - 1) / bpr);
+    uint64_t w_w = (uint64_t)nb * (uint64_t)kt * (uint64_t)n_arr;
+    uint64_t x_w = n_w_batches * (uint64_t)kt * (uint64_t)N_vec;
+
+    /* Strategy 2: X-stationary host-acc */
+    uint64_t n_x_chunks = (uint64_t)((N_vec + cb - 1) / cb);
+    uint64_t x_x = (uint64_t)kt * (uint64_t)N_vec;
+    uint64_t w_x = n_x_chunks * (uint64_t)nb * (uint64_t)kt * (uint64_t)n_arr;
+
+    uint64_t w_cost = (s_caps.has_dma && is_const) ? s_cost.vmm_per_w_word_dma : s_cost.vmm_per_w_word_pio;
+    uint64_t c_w = w_w * w_cost + x_w * s_cost.vmm_per_x_word;
+    uint64_t c_x = w_x * w_cost + x_x * s_cost.vmm_per_x_word;
+
+    int pick_w = (c_w <= c_x) ? 1 : 0;
+    uint64_t w_first = pick_w ? w_w : w_x;
+    uint64_t x_used  = pick_w ? x_w : x_x;
+    uint64_t w_next  = (is_const && S == 1 && bpr >= nb) ? 0ULL : w_first;
+    uint64_t acc_r   = jobs_tot * (uint64_t)n_arr;
+
+    /* In-core CLEAR_ACC=0 is strictly better only when S > 1, N_vec == 1, nb == 1 (non-W4). */
+    int use_ic = (!use_w4 && S > 1 && N_vec == 1 && nb == 1) ? 1 : 0;
+    if (use_ic) {
+        acc_r = (uint64_t)n_arr;
+        pick_w = 1;
+        w_first = w_w;
+        w_next = w_w;
+        x_used = x_x;
+    }
+
+    uint64_t dma_fix = (s_caps.has_dma && is_const && w_first > 0u) ? (uint64_t)s_cost.vmm_dma_setup : 0ULL;
+    uint64_t base_cyc = (uint64_t)s_cost.fixed_vmm + jobs_tot * s_cost.vmm_per_job +
+                        array_cyc + x_used * s_cost.vmm_per_x_word;
+
+    m->m_blocks      = (uint16_t)nb;
+    m->k_slabs       = (uint16_t)S;
+    m->slab_words    = (uint16_t)ks_peak;
+    m->cb            = (uint16_t)cb;
+    m->bpr           = (uint16_t)bpr;
+    m->w_words_first = sat_u32(w_first);
+    m->w_words_next  = sat_u32(w_next);
+    m->x_words       = sat_u32(x_used);
+    m->acc_reads     = sat_u32(acc_r);
+    m->jobs          = sat_u32(jobs_tot);
+    m->cyc_first     = sat_u32(base_cyc + dma_fix + w_first * w_cost);
+    m->cyc_next      = sat_u32(base_cyc + (w_next > 0u ? (dma_fix + w_next * w_cost) : 0ULL));
+    m->w_stat        = (uint8_t)pick_w;
+    m->use_incore    = (uint8_t)use_ic;
+}
+
+static uint32_t model_cpu_cycles(int32_t M, int32_t K, int32_t N_vec)
+{
+    uint64_t macs = (uint64_t)M * (uint64_t)K * (uint64_t)N_vec;
+    return sat_u32((uint64_t)s_cost.fixed_cpu + (macs * s_cost.cpu_per_mac_x16) / 16ULL);
+}
+
+static uint32_t model_tight_cycles(int32_t M, int32_t K, int32_t N_vec, int is_const)
+{
+    int ragged = ((K & 3) != 0) ? 1 : 0;
+    uint64_t macs = (uint64_t)M * (uint64_t)K * (uint64_t)N_vec;
+    uint64_t kt = (uint64_t)((K + 3) / 4);
+    if (ragged && (!is_const || (uint64_t)M * kt > s_caps.cfu_wbuf_words))
+        return sat_u32((uint64_t)s_cost.fixed_cfu + (macs * s_cost.cfu_ragged_x16) / 16ULL);
+    return sat_u32((uint64_t)s_cost.fixed_cfu + (macs * s_cost.cfu_per_mac_x16) / 16ULL);
+}
+
+nrv_status_t nrv_gemm_plan(nrv_plan_t *plan, const nrv_gemm_desc_t *desc)
+{
+    if (!s_inited)
+        return NRV_E_STATE;
+    if (!plan || !desc || !desc->A || desc->M <= 0 || desc->K <= 0 || desc->lda < desc->K)
+        return NRV_E_ARG;
+
+    memset(plan, 0, sizeof(*plan));
+    nrv_plan_impl_t *p = (nrv_plan_impl_t *)(void *)plan;
+
+    int32_t N_vec = desc->n_hint > 0 ? desc->n_hint : 1;
+    int cpu_only  = (s_flags & NRV_F_CPU_ONLY) ? 1 : 0;
+    int is_const  = (desc->wflags & NRV_W_CONST) ? 1 : 0;
+    int is_p4     = (desc->prec == NRV_PREC_PACKED4) ? 1 : 0;
+
+    /* Precision verification (G6): never silently drop precision. */
+    int bp_exact = 0;
+    if (desc->prec == NRV_PREC_ALLOW_BP || desc->prec == NRV_PREC_REQUIRE_BP) {
+        int hw_bp = (!cpu_only) && ((s_caps.has_vmm && s_caps.has_bp) || s_caps.has_cfu);
+        int rng_ok = hw_bp ? scan_bp_range_ok((const int8_t *)desc->A, desc->M, desc->K, desc->lda) : 0;
+        if (hw_bp && rng_ok) {
+            bp_exact = 1;
+        } else if (desc->prec == NRV_PREC_REQUIRE_BP) {
+            return NRV_E_UNSUPPORTED;
+        }
+    }
+
+    int use_w4 = is_p4 || bp_exact;
+    loose_model_t lm;
+    memset(&lm, 0, sizeof(lm));
+    if (s_caps.has_vmm && !cpu_only) {
+        model_loose(desc->M, desc->K, N_vec, is_const, use_w4, &lm);
+        if (bp_exact) {
+            /* Exact BP splits W into hi + lo W4 planes: doubles W words and jobs. */
+            lm.w_words_first *= 2u;
+            lm.w_words_next *= 2u;
+            lm.jobs *= 2u;
+            lm.cyc_first = sat_u32((uint64_t)lm.cyc_first * 2u - s_cost.fixed_vmm);
+            lm.cyc_next  = sat_u32((uint64_t)lm.cyc_next * 2u - s_cost.fixed_vmm);
+            lm.use_incore = 0u;
+        }
+    }
+
+    uint32_t c_cpu   = model_cpu_cycles(desc->M, desc->K, N_vec);
+    uint32_t c_tight = (s_caps.has_cfu && !cpu_only) ? model_tight_cycles(desc->M, desc->K, N_vec, is_const) : 0xFFFFFFFFu;
+    uint32_t c_loose = (s_caps.has_vmm && !cpu_only) ? lm.cyc_first : 0xFFFFFFFFu;
+
+    nrv_backend_t picked = NRV_BE_CPU;
+    if (desc->force != NRV_BE_AUTO) {
+        if (desc->force == NRV_BE_CPU) {
+            picked = NRV_BE_CPU;
+        } else if (desc->force == NRV_BE_TIGHT) {
+            if (!s_caps.has_cfu || cpu_only)
+                return NRV_E_UNSUPPORTED;
+            picked = NRV_BE_TIGHT;
+        } else if (desc->force == NRV_BE_LOOSE) {
+            if (!s_caps.has_vmm || cpu_only)
+                return NRV_E_UNSUPPORTED;
+            picked = NRV_BE_LOOSE;
+        } else {
+            return NRV_E_ARG;
+        }
+    } else if (!cpu_only) {
+        /* Rank by predicted cycles; apply tiny-shape margin in favor of conservative CPU. */
+        uint32_t best = c_cpu;
+        picked = NRV_BE_CPU;
+        uint64_t macs = (uint64_t)desc->M * (uint64_t)desc->K;
+        if (c_tight < best && macs >= 24ULL) {
+            best = c_tight;
+            picked = NRV_BE_TIGHT;
+        }
+        /* Fixed RESULTS_v2 insight: reused PACKED4 prefers LOOSE over bufferless CFU W4. */
+        if (is_p4 && s_caps.has_vmm && N_vec > 1 && lm.k_slabs == 1 && lm.bpr >= lm.m_blocks) {
+            if (c_loose < c_cpu)
+                picked = NRV_BE_LOOSE;
+        } else if (c_loose < best && (macs >= 48ULL || (N_vec >= 4 && macs >= 32ULL))) {
+            best = c_loose;
+            picked = NRV_BE_LOOSE;
+        }
+    }
+
+    p->magic          = NRV_PLAN_MAGIC;
+    p->plan_id        = s_next_plan_id++;
+    p->A              = desc->A;
+    p->M              = desc->M;
+    p->K              = desc->K;
+    p->lda            = desc->lda;
+    p->n_hint         = N_vec;
+    p->wflags         = desc->wflags;
+    p->prec           = desc->prec;
+    p->backend        = picked;
+    p->bp_exact       = (uint8_t)bp_exact;
+
+    if (picked == NRV_BE_LOOSE) {
+        p->m_blocks       = lm.m_blocks;
+        p->k_slabs        = lm.k_slabs;
+        p->slab_words     = lm.slab_words;
+        p->cols_per_chunk = lm.cb;
+        p->bpr            = lm.bpr;
+        p->loop_w_stat    = lm.w_stat;
+        p->use_incore     = lm.use_incore;
+        p->pred_first     = lm.cyc_first;
+        p->pred_next      = lm.cyc_next;
+        p->pred_w_words   = lm.w_words_first;
+        p->pred_x_words   = lm.x_words;
+        p->pred_jobs      = lm.jobs;
+        p->pred_acc_reads = lm.acc_reads;
+
+        /* NRV_W_CONST: allocate and pack tile layout once in caller arena (zero G5 aliasing). */
+        if (is_const) {
+            int n_arr = s_caps.vmm_n ? (int)s_caps.vmm_n : NRV_VMM_FIXED_N;
+            int kt = (desc->K + 3) / 4;
+            size_t plane_words = (size_t)lm.m_blocks * (size_t)kt * (size_t)n_arr;
+            size_t need_bytes = (bp_exact ? 2u : 1u) * plane_words * sizeof(uint32_t);
+            size_t a_off = 0u, a_sz = 0u;
+            uint32_t *mem = (uint32_t *)arena_alloc(need_bytes, &a_off, &a_sz);
+            if (!mem) {
+                memset(plan, 0, sizeof(*plan));
+                return NRV_E_NOMEM;
+            }
+            p->arena_off   = a_off;
+            p->arena_bytes = a_sz;
+            p->packed_w    = mem;
+            for (int32_t b = 0; b < (int32_t)lm.m_blocks; b++) {
+                pack_vmm_block(desc->A, desc->lda, desc->M, b * n_arr, 0, desc->K,
+                               n_arr, is_p4, bp_exact, 1, mem + (size_t)b * (size_t)(kt * n_arr));
+            }
+            if (bp_exact) {
+                p->packed_lo = mem + plane_words;
+                for (int32_t b = 0; b < (int32_t)lm.m_blocks; b++) {
+                    pack_vmm_block(desc->A, desc->lda, desc->M, b * n_arr, 0, desc->K,
+                                   n_arr, 0, 1, 0, p->packed_lo + (size_t)b * (size_t)(kt * n_arr));
+                }
+            }
+        }
+    } else {
+        int n_arr = 4;
+        p->m_blocks       = (uint16_t)((desc->M + n_arr - 1) / n_arr);
+        p->k_slabs        = 1u;
+        p->slab_words     = (uint16_t)((desc->K + 3) / 4);
+        p->cols_per_chunk = 1u;
+        p->bpr            = 1u;
+        p->loop_w_stat    = 1u;
+        p->pred_first     = (picked == NRV_BE_TIGHT) ? c_tight : c_cpu;
+        p->pred_next      = p->pred_first;
+    }
+
+    return NRV_OK;
+}
+
+nrv_status_t nrv_plan_info(const nrv_plan_t *plan, nrv_plan_info_t *out)
+{
+    if (!plan || !out)
+        return NRV_E_ARG;
+    const nrv_plan_impl_t *p = (const nrv_plan_impl_t *)(const void *)plan;
+    if (p->magic != NRV_PLAN_MAGIC)
+        return NRV_E_STATE;
+    out->backend           = p->backend;
+    out->m_blocks          = p->m_blocks;
+    out->k_slabs           = p->k_slabs;
+    out->slab_words        = p->slab_words;
+    out->cols_per_chunk    = p->cols_per_chunk;
+    out->arena_bytes       = (uint32_t)p->arena_bytes;
+    out->pred_cycles_first = p->pred_first;
+    out->pred_cycles_next  = p->pred_next;
+    out->loop_order_w_stat = p->loop_w_stat;
+    out->bp_exact          = p->bp_exact;
+    return NRV_OK;
+}
+
+void nrv_plan_release(nrv_plan_t *plan)
+{
+    if (!plan)
+        return;
+    nrv_plan_impl_t *p = (nrv_plan_impl_t *)(void *)plan;
+    if (p->magic != NRV_PLAN_MAGIC)
+        return;
+    if (s_wmem_owner_id == p->plan_id)
+        s_wmem_owner_id = 0u;
+    if (s_cfu_owner_id == p->plan_id)
+        s_cfu_owner_id = 0u;
+    arena_free(p->arena_off, p->arena_bytes);
+    memset(plan, 0, sizeof(*plan));
+}
+
+/* ========================================================================= */
+/* Plan execution across VMM (tiling_model.py), CFU, and CPU                 */
+/* ========================================================================= */
+
+static void upload_slab_w_to_vmm(const nrv_sys_hal_t *hal, const nrv_plan_impl_t *p,
+                                 const uint32_t *plane_pre, int32_t b, int32_t s,
+                                 int32_t k0, int32_t k1, int hi_plane, uint32_t wbase)
+{
+    int n_arr = s_caps.vmm_n ? (int)s_caps.vmm_n : NRV_VMM_FIXED_N;
+    int is_p4 = (p->prec == NRV_PREC_PACKED4) ? 1 : 0;
+    int32_t kt_total = (p->K + 3) / 4;
+    int32_t kt_slab  = (k1 - k0 + 3) / 4;
+    (void)s;
+
+    if (plane_pre && p->k_slabs == 1u) {
+        size_t blk_off = (size_t)b * (size_t)(kt_total * n_arr);
+        size_t words   = (size_t)(kt_slab * n_arr);
+        if (s_caps.has_dma && hal->vmm_dma_wmem)
+            hal->vmm_dma_wmem(wbase, plane_pre + blk_off, words);
+        else
+            hal->vmm_write_wmem(wbase, plane_pre + blk_off, words);
+        s_stats.w_words += (uint32_t)words;
         return;
     }
-    uint32_t buf[64];
-    int pos = 0;
-    uint32_t dst = wbase;
-    int k_byte_off = 4 * k0_idx;
-    if (w4) {
-        const uint8_t *P = (const uint8_t *)W;
-        for (int k = 0; k < kt_here; k++) {
-            for (int r = 0; r < n; r++) {
-                int mr = b * n + r;
-                const uint8_t *row = (mr < mrows) ? (P + (size_t)mr * (size_t)stride + k_byte_off) : NULL;
-                buf[pos++] = pack_w4_tile_word(row, 4 * k, k_valid_cols - k_byte_off);
-                if (pos == 64) {
-                    hal->vmm_write_wmem(dst, buf, 64u);
-                    dst += 64u;
-                    pos = 0;
+
+    write_w_block_to_vmm(hal, p->A, p->lda, p->M, b * n_arr, k0, k1, n_arr,
+                         is_p4, p->bp_exact, hi_plane, wbase);
+    s_stats.w_words += (uint32_t)(kt_slab * n_arr);
+}
+
+static int run_loose_plane(const nrv_sys_hal_t *hal, const nrv_plan_impl_t *p,
+                           const uint32_t *plane_pre, int hi_plane, int accum_scale_shl4,
+                           int init_zero, const int8_t *X, int32_t ldx, int32_t N_vec,
+                           int32_t *Y, int32_t ldy)
+{
+    int n_arr  = s_caps.vmm_n ? (int)s_caps.vmm_n : NRV_VMM_FIXED_N;
+    int use_w4 = (p->prec == NRV_PREC_PACKED4 || p->bp_exact) ? 1 : 0;
+    int opt    = use_w4 ? (2 * n_arr) : n_arr;
+    int32_t nb = (int32_t)p->m_blocks;
+    int32_t S  = (int32_t)p->k_slabs;
+    int32_t kt_total = (p->K + 3) / 4;
+    int32_t base_k = kt_total / S;
+    int32_t rem_k  = kt_total % S;
+    int32_t part[32];
+
+    if (init_zero) {
+        for (int32_t c = 0; c < N_vec; c++)
+            memset(Y + (size_t)c * (size_t)ldy, 0, (size_t)p->M * sizeof(int32_t));
+    }
+
+    /* Fast resident path: single K-slab fits entire WMEM and NRV_W_CONST already loaded this plan. */
+    if (!p->bp_exact && S == 1 && (uint32_t)p->bpr >= (uint32_t)nb && (p->wflags & NRV_W_CONST) &&
+        s_wmem_owner_id == p->plan_id && p->packed_w) {
+        int32_t cb = (int32_t)s_caps.vmm_xmem_words / (int32_t)(p->slab_words ? p->slab_words : 1u);
+        if (cb > N_vec) cb = N_vec;
+        if (cb < 1)     cb = 1;
+        for (int32_t c0 = 0; c0 < N_vec; c0 += cb) {
+            int32_t cc = N_vec - c0;
+            if (cc > cb) cc = cb;
+            for (int32_t j = 0; j < cc; j++) {
+                write_x_slice_to_vmm(hal, X + (size_t)(c0 + j) * (size_t)ldx, 0, p->K,
+                                     (uint32_t)(j * kt_total));
+                s_stats.x_words += (uint32_t)kt_total;
+            }
+            for (int32_t b = 0; b < nb; b++) {
+                int32_t mrows = use_w4 ? ((p->M + 1) / 2) : p->M;
+                int32_t rin = mrows - b * n_arr;
+                if (rin > n_arr) rin = n_arr;
+                uint32_t rowen = (1u << rin) - 1u;
+                int32_t o0 = b * opt;
+                int32_t nout = p->M - o0;
+                if (nout > opt) nout = opt;
+                for (int32_t j = 0; j < cc; j++) {
+                    if (hal->vmm_run_raw((uint32_t)(b * kt_total * n_arr), (uint32_t)(j * kt_total),
+                                         (uint32_t)kt_total, rowen, use_w4, 1, 1, part, nout))
+                        return -1;
+                    s_stats.jobs++;
+                    s_stats.acc_reads += (uint32_t)nout;
+                    for (int32_t r = 0; r < nout; r++)
+                        Y[(size_t)(c0 + j) * (size_t)ldy + o0 + r] =
+                            accum_scale_shl4 ? wrap_shl4_add32(part[r], 0) : part[r];
                 }
             }
         }
-    } else {
-        const int8_t *S = (const int8_t *)W;
-        for (int k = 0; k < kt_here; k++) {
-            for (int r = 0; r < n; r++) {
-                int mr = b * n + r;
-                const int8_t *row = (mr < mrows) ? (S + (size_t)mr * (size_t)stride + k_byte_off) : NULL;
-                buf[pos++] = pack_s8_tile_word(row, 4 * k, k_valid_cols - k_byte_off);
-                if (pos == 64) {
-                    hal->vmm_write_wmem(dst, buf, 64u);
-                    dst += 64u;
-                    pos = 0;
-                }
-            }
-        }
-    }
-    if (pos > 0)
-        hal->vmm_write_wmem(dst, buf, (size_t)pos);
-    s_caps.vmm_uploads++;
-}
-
-static int vmm_lru_find_or_load(const nrv_sys_hal_t *hal, const nrv_mat_t *mat,
-                                int stride, int nb, int kt, int n, int mrows, uint32_t total_words)
-{
-    int wdepth = (int)s_caps.vmm_wmem_words;
-    int w4 = (mat->wbits == 4) ? 1 : 0;
-    for (int i = 0; i < NRV_LRU_SLOTS; i++) {
-        if (s_lru[i].words && s_lru[i].ptr == mat->data && s_lru[i].rows == mat->rows &&
-            s_lru[i].cols == mat->cols && s_lru[i].stride == stride && s_lru[i].w4 == w4) {
-            s_lru[i].stamp = ++s_lru_clk;
-            s_caps.cache_hits++;
-            return (int)s_lru[i].base;
-        }
-    }
-    s_caps.cache_misses++;
-
-    /* Check bump top across valid slots; if out of space or full, evict all slots cleanly. */
-    uint32_t top = 0u;
-    int free_idx = -1;
-    for (int i = 0; i < NRV_LRU_SLOTS; i++) {
-        if (s_lru[i].words) {
-            uint32_t end = s_lru[i].base + s_lru[i].words;
-            if (end > top)
-                top = end;
-        } else if (free_idx < 0) {
-            free_idx = i;
-        }
-    }
-    if (free_idx < 0 || top + total_words > (uint32_t)wdepth) {
-        memset(s_lru, 0, sizeof(s_lru));
-        top = 0u;
-        free_idx = 0;
-    }
-
-    if (mat->pack_buf && hal->vmm_dma_wmem && mat->pack_words >= total_words) {
-        hal->vmm_dma_wmem(top, mat->pack_buf, total_words);
-        s_caps.vmm_uploads++;
-    } else {
-        for (int b = 0; b < nb; b++) {
-            const uint32_t *pre_blk = mat->pack_buf ? (mat->pack_buf + (size_t)b * (size_t)(kt * n)) : NULL;
-            vmm_upload_w_block(hal, mat->data, stride, w4, b, n, mrows, 0, kt, mat->cols,
-                               top + (uint32_t)(b * kt * n), pre_blk);
-        }
-    }
-
-    s_lru[free_idx].ptr = mat->data;
-    s_lru[free_idx].rows = mat->rows;
-    s_lru[free_idx].cols = mat->cols;
-    s_lru[free_idx].stride = stride;
-    s_lru[free_idx].w4 = w4;
-    s_lru[free_idx].base = top;
-    s_lru[free_idx].words = total_words;
-    s_lru[free_idx].stamp = ++s_lru_clk;
-    return (int)top;
-}
-
-static int vmm_matvec_exec(const nrv_sys_hal_t *hal, const nrv_mat_t *mat, int stride,
-                           const int8_t *x, const int32_t *bias, int32_t *y, int add_to_y)
-{
-    int n = s_caps.vmm_n ? (int)s_caps.vmm_n : NRV_VMM_FIXED_N;
-    int wdepth = (int)s_caps.vmm_wmem_words;
-    int xdepth = (int)s_caps.vmm_xmem_words;
-    int w4 = (mat->wbits == 4) ? 1 : 0;
-    int mrows = w4 ? ((mat->rows + 1) >> 1) : mat->rows;
-    int nb = (mrows + n - 1) / n;
-    int kt_total = (mat->cols + 3) >> 2;
-    int opt = w4 ? (2 * n) : n;
-
-    if (kt_total == 0 || mat->rows <= 0)
         return 0;
+    }
 
-    int32_t tmp[32];  /* 2*N <= 32 channels max per pass (N <= 16) */
-    uint32_t total_words = (uint32_t)nb * (uint32_t)kt_total * (uint32_t)n;
-
-    /* Fast path: full matrix fits in WMEM and full vector fits in XMEM -> LRU resident. */
-    if (total_words <= (uint32_t)wdepth && kt_total <= xdepth) {
-        int base = vmm_lru_find_or_load(hal, mat, stride, nb, kt_total, n, mrows, total_words);
-        vmm_upload_x_slice(hal, x, 0, mat->cols);
-        for (int b = 0; b < nb; b++) {
-            int rin = mrows - n * b;
-            if (rin > n)
-                rin = n;
-            uint32_t row_en = (1u << rin) - 1u;
-            int o0 = b * opt;
-            int nout = mat->rows - o0;
-            if (nout > opt)
-                nout = opt;
-            if (hal->vmm_run_raw((uint32_t)(base + b * kt_total * n), 0u, (uint32_t)kt_total,
-                                 row_en, w4, 1, 1, tmp, nout))
+    /* Notice in-core CLEAR_ACC=0 strictly applies when S > 1, N_vec == 1, nb == 1 (non-W4). */
+    if (p->use_incore && N_vec == 1 && nb == 1 && !use_w4) {
+        s_wmem_owner_id = 0u;
+        int32_t rin = p->M;
+        uint32_t rowen = (1u << rin) - 1u;
+        int32_t k0 = 0;
+        for (int32_t s = 0; s < S; s++) {
+            int32_t ksw = base_k + (s < rem_k ? 1 : 0);
+            int32_t k1  = k0 + 4 * ksw;
+            if (k1 > p->K) k1 = p->K;
+            upload_slab_w_to_vmm(hal, p, plane_pre, 0, s, k0, k1, hi_plane, 0u);
+            write_x_slice_to_vmm(hal, X, k0, k1, 0u);
+            s_stats.x_words += (uint32_t)ksw;
+            int is_first = (s == 0);
+            int is_last  = (s + 1 == S);
+            if (hal->vmm_run_raw(0u, 0u, (uint32_t)ksw, rowen, 0, is_first, 1,
+                                 is_last ? part : NULL, rin))
                 return -1;
-            for (int i = 0; i < nout; i++) {
-                int o = o0 + i;
-                int32_t base_v = (add_to_y ? y[o] : 0) + (bias ? bias[o] : 0);
-                y[o] = base_v + tmp[i];
-            }
+            s_stats.jobs++;
+            k0 = k1;
         }
+        s_stats.acc_reads += (uint32_t)rin;
+        for (int32_t r = 0; r < rin; r++)
+            Y[r] = part[r];
         return 0;
     }
 
-    /* Streaming / multi-K-slab path: unlimited M and K via WMEM[0..] + XMEM[0..]. */
-    memset(s_lru, 0, sizeof(s_lru));   /* streaming reuses WMEM from word 0 */
-    int slab_max_kt = wdepth / n;
-    if (xdepth < slab_max_kt)
-        slab_max_kt = xdepth;
-    if (slab_max_kt <= 0)
-        return -1;
+    /* Standard host mod-2^32 accumulation over equalized slabs S, cb X columns, bpr W batches. */
+    s_wmem_owner_id = 0u;
+    int32_t cb  = (int32_t)s_caps.vmm_xmem_words / (int32_t)(p->slab_words ? p->slab_words : 1u);
+    int32_t bpr = (int32_t)p->bpr;
+    if (cb > N_vec) cb = N_vec;
+    if (cb < 1)     cb = 1;
+    if (bpr < 1)    bpr = 1;
 
-    if (kt_total <= xdepth) {
-        /* Vector fits in XMEM completely: upload x ONCE and step XBASE per K-slab. */
-        vmm_upload_x_slice(hal, x, 0, mat->cols);
-        for (int b = 0; b < nb; b++) {
-            int rin = mrows - n * b;
-            if (rin > n)
-                rin = n;
-            uint32_t row_en = (1u << rin) - 1u;
-            int o0 = b * opt;
-            int nout = mat->rows - o0;
-            if (nout > opt)
-                nout = opt;
-            for (int k0 = 0; k0 < kt_total; k0 += slab_max_kt) {
-                int rem = kt_total - k0;
-                int kt_here = rem < slab_max_kt ? rem : slab_max_kt;
-                int k_valid = 4 * (k0 + kt_here);
-                if (k_valid > mat->cols)
-                    k_valid = mat->cols;
-                int is_first = (k0 == 0);
-                int is_last = (k0 + kt_here >= kt_total);
-                vmm_upload_w_block(hal, mat->data, stride, w4, b, n, mrows,
-                                   k0, kt_here, k_valid, 0u, NULL);
-                if (hal->vmm_run_raw(0u, (uint32_t)k0, (uint32_t)kt_here,
-                                     row_en, w4, is_first, 1, is_last ? tmp : NULL, nout))
-                    return -1;
+    int32_t k0 = 0;
+    for (int32_t s = 0; s < S; s++) {
+        int32_t ksw = base_k + (s < rem_k ? 1 : 0);
+        int32_t k1  = k0 + 4 * ksw;
+        if (k1 > p->K) k1 = p->K;
+
+        if (p->loop_w_stat) {
+            for (int32_t b0 = 0; b0 < nb; b0 += bpr) {
+                int32_t bn = nb - b0;
+                if (bn > bpr) bn = bpr;
+                for (int32_t i = 0; i < bn; i++)
+                    upload_slab_w_to_vmm(hal, p, plane_pre, b0 + i, s, k0, k1, hi_plane,
+                                         (uint32_t)(i * n_arr * ksw));
+                for (int32_t c0 = 0; c0 < N_vec; c0 += cb) {
+                    int32_t cc = N_vec - c0;
+                    if (cc > cb) cc = cb;
+                    for (int32_t j = 0; j < cc; j++) {
+                        write_x_slice_to_vmm(hal, X + (size_t)(c0 + j) * (size_t)ldx, k0, k1,
+                                             (uint32_t)(j * ksw));
+                        s_stats.x_words += (uint32_t)ksw;
+                    }
+                    for (int32_t i = 0; i < bn; i++) {
+                        int32_t b = b0 + i;
+                        int32_t mrows = use_w4 ? ((p->M + 1) / 2) : p->M;
+                        int32_t rin = mrows - b * n_arr;
+                        if (rin > n_arr) rin = n_arr;
+                        uint32_t rowen = (1u << rin) - 1u;
+                        int32_t o0 = b * opt;
+                        int32_t nout = p->M - o0;
+                        if (nout > opt) nout = opt;
+                        for (int32_t j = 0; j < cc; j++) {
+                            if (hal->vmm_run_raw((uint32_t)(i * n_arr * ksw), (uint32_t)(j * ksw),
+                                                 (uint32_t)ksw, rowen, use_w4, 1, 1, part, nout))
+                                return -1;
+                            s_stats.jobs++;
+                            s_stats.acc_reads += (uint32_t)nout;
+                            for (int32_t r = 0; r < nout; r++) {
+                                int32_t *dst = &Y[(size_t)(c0 + j) * (size_t)ldy + o0 + r];
+                                *dst = accum_scale_shl4 ? wrap_add32(*dst, (int32_t)((uint32_t)part[r] << 4))
+                                                        : wrap_add32(*dst, part[r]);
+                            }
+                        }
+                    }
+                }
             }
-            for (int i = 0; i < nout; i++) {
-                int o = o0 + i;
-                int32_t base_v = (add_to_y ? y[o] : 0) + (bias ? bias[o] : 0);
-                y[o] = base_v + tmp[i];
+        } else {
+            for (int32_t c0 = 0; c0 < N_vec; c0 += cb) {
+                int32_t cc = N_vec - c0;
+                if (cc > cb) cc = cb;
+                for (int32_t j = 0; j < cc; j++) {
+                    write_x_slice_to_vmm(hal, X + (size_t)(c0 + j) * (size_t)ldx, k0, k1,
+                                         (uint32_t)(j * ksw));
+                    s_stats.x_words += (uint32_t)ksw;
+                }
+                for (int32_t b0 = 0; b0 < nb; b0 += bpr) {
+                    int32_t bn = nb - b0;
+                    if (bn > bpr) bn = bpr;
+                    for (int32_t i = 0; i < bn; i++)
+                        upload_slab_w_to_vmm(hal, p, plane_pre, b0 + i, s, k0, k1, hi_plane,
+                                             (uint32_t)(i * n_arr * ksw));
+                    for (int32_t i = 0; i < bn; i++) {
+                        int32_t b = b0 + i;
+                        int32_t mrows = use_w4 ? ((p->M + 1) / 2) : p->M;
+                        int32_t rin = mrows - b * n_arr;
+                        if (rin > n_arr) rin = n_arr;
+                        uint32_t rowen = (1u << rin) - 1u;
+                        int32_t o0 = b * opt;
+                        int32_t nout = p->M - o0;
+                        if (nout > opt) nout = opt;
+                        for (int32_t j = 0; j < cc; j++) {
+                            if (hal->vmm_run_raw((uint32_t)(i * n_arr * ksw), (uint32_t)(j * ksw),
+                                                 (uint32_t)ksw, rowen, use_w4, 1, 1, part, nout))
+                                return -1;
+                            s_stats.jobs++;
+                            s_stats.acc_reads += (uint32_t)nout;
+                            for (int32_t r = 0; r < nout; r++) {
+                                int32_t *dst = &Y[(size_t)(c0 + j) * (size_t)ldy + o0 + r];
+                                *dst = accum_scale_shl4 ? wrap_add32(*dst, (int32_t)((uint32_t)part[r] << 4))
+                                                        : wrap_add32(*dst, part[r]);
+                            }
+                        }
+                    }
+                }
             }
         }
-    } else {
-        /* Both W and x exceed SRAM: outer K-slab (uploads x once per slab), inner row tiles. */
-        if (!add_to_y) {
-            for (int r = 0; r < mat->rows; r++)
-                y[r] = bias ? bias[r] : 0;
-        } else if (bias) {
-            for (int r = 0; r < mat->rows; r++)
-                y[r] += bias[r];
-        }
-        for (int k0 = 0; k0 < kt_total; k0 += slab_max_kt) {
-            int rem = kt_total - k0;
-            int kt_here = rem < slab_max_kt ? rem : slab_max_kt;
-            int k_valid = 4 * (k0 + kt_here);
-            if (k_valid > mat->cols)
-                k_valid = mat->cols;
-            vmm_upload_x_slice(hal, x, 4 * k0, k_valid);
-            for (int b = 0; b < nb; b++) {
-                int rin = mrows - n * b;
-                if (rin > n)
-                    rin = n;
-                uint32_t row_en = (1u << rin) - 1u;
-                int o0 = b * opt;
-                int nout = mat->rows - o0;
-                if (nout > opt)
-                    nout = opt;
-                vmm_upload_w_block(hal, mat->data, stride, w4, b, n, mrows,
-                                   k0, kt_here, k_valid, 0u, NULL);
-                if (hal->vmm_run_raw(0u, 0u, (uint32_t)kt_here,
-                                     row_en, w4, 1, 1, tmp, nout))
-                    return -1;
-                for (int i = 0; i < nout; i++)
-                    y[o0 + i] += tmp[i];
-            }
-        }
+        k0 = k1;
     }
+
+    if (!p->bp_exact && S == 1 && (uint32_t)bpr >= (uint32_t)nb && (p->wflags & NRV_W_CONST) && p->packed_w)
+        s_wmem_owner_id = p->plan_id;
     return 0;
 }
 
-/* ========================================================================= */
-/* Unified internal dispatcher                                               */
-/* ========================================================================= */
-
-static void apply_bias_add(const int32_t *src, const int32_t *bias, int32_t *y, int rows, int add_to_y)
+nrv_status_t nrv_gemm_run(const nrv_plan_t *plan, const int8_t *X, int32_t ldx,
+                          int32_t N_vec, int32_t *Y, int32_t ldy)
 {
-    for (int r = 0; r < rows; r++) {
-        int32_t b = bias ? bias[r] : 0;
-        y[r] = (add_to_y ? y[r] : 0) + b + src[r];
-    }
-}
+    if (!s_inited || !plan)
+        return NRV_E_STATE;
+    const nrv_plan_impl_t *p = (const nrv_plan_impl_t *)(const void *)plan;
+    if (p->magic != NRV_PLAN_MAGIC)
+        return NRV_E_STATE;
+    if (!X || !Y || N_vec <= 0 || ldx < p->K || ldy < p->M)
+        return NRV_E_ARG;
 
-static void dispatch_matvec_strided(const nrv_mat_t *mat, int stride,
-                                    const int8_t *x, const int32_t *bias,
-                                    int32_t *y, int add_to_y)
-{
-    if (!mat || !mat->data || !x || !y || mat->rows <= 0 || mat->cols <= 0)
-        return;
-
-    nrv_dispatch_t target = nrv_sys_choose(mat->rows, mat->cols, mat->calls_hint, mat->wbits == 4);
     const nrv_sys_hal_t *hal = active_hal();
+    nrv_backend_t actual = p->backend;
+    int is_resident = (p->wflags & NRV_W_CONST) &&
+                      ((actual == NRV_BE_LOOSE && s_wmem_owner_id == p->plan_id) ||
+                       (actual == NRV_BE_TIGHT && s_cfu_owner_id == p->plan_id));
+    uint32_t t0 = read_cyc();
+    int hw_err = 0;
 
-    if (target == NRV_DISPATCH_VMM && hal->vmm_run_raw && hal->vmm_write_wmem && hal->vmm_write_xmem) {
-        if (vmm_matvec_exec(hal, mat, stride, x, bias, y, add_to_y) == 0) {
-            s_caps.vmm_calls++;
-            return;
-        }
-    }
-
-    if (target == NRV_DISPATCH_CFU && hal->cfu_matvec) {
-        int32_t buf[32];
-        if (add_to_y || bias) {
-            for (int r0 = 0; r0 < mat->rows; r0 += 32) {
-                int n = mat->rows - r0;
-                if (n > 32)
-                    n = 32;
-                const void *wp = (mat->wbits == 4)
-                    ? (const void *)((const uint8_t *)mat->data + (size_t)(r0 >> 1) * (size_t)stride)
-                    : (const void *)((const int8_t *)mat->data + (size_t)r0 * (size_t)stride);
-                hal->cfu_matvec(wp, stride, x, buf, n, mat->cols, mat->wbits, mat->calls_hint);
-                apply_bias_add(buf, bias ? (bias + r0) : NULL, y + r0, n, add_to_y);
-            }
+    if (actual == NRV_BE_LOOSE && hal->vmm_run_raw && hal->vmm_write_wmem && hal->vmm_write_xmem) {
+        if (p->bp_exact) {
+            if (run_loose_plane(hal, p, p->packed_w, 1, 1, 1, X, ldx, N_vec, Y, ldy) ||
+                run_loose_plane(hal, p, p->packed_lo, 0, 0, 0, X, ldx, N_vec, Y, ldy))
+                hw_err = 1;
         } else {
-            hal->cfu_matvec(mat->data, stride, x, y, mat->rows, mat->cols, mat->wbits, mat->calls_hint);
+            if (run_loose_plane(hal, p, p->packed_w, 0, 0, 1, X, ldx, N_vec, Y, ldy))
+                hw_err = 1;
         }
-        s_caps.cfu_calls++;
-        return;
-    }
-
-    if (target == NRV_DISPATCH_LEGACY_NPU && hal->legacy_matvec && mat->wbits == 8) {
-        if (add_to_y) {
-            for (int r0 = 0; r0 < mat->rows; r0 += 32) {
-                int32_t buf[32];
-                int n = mat->rows - r0;
-                if (n > 32)
-                    n = 32;
-                if (hal->legacy_matvec((const int8_t *)mat->data + (size_t)r0 * (size_t)stride,
-                                       stride, x, NULL, buf, n, mat->cols) != 0)
-                    goto cpu_fallback;
-                apply_bias_add(buf, bias ? (bias + r0) : NULL, y + r0, n, 1);
-            }
-        } else if (hal->legacy_matvec((const int8_t *)mat->data, stride, x, bias, y,
-                                      mat->rows, mat->cols) != 0) {
-            goto cpu_fallback;
+        if (hw_err) {
+            s_wmem_owner_id = 0u;
+            actual = NRV_BE_CPU;
+            s_stats.cpu_fallbacks++;
         }
-        s_caps.legacy_calls++;
-        return;
-    }
-
-cpu_fallback:
-    cpu_matvec_strided(mat->data, stride, x, bias, y, mat->rows, mat->cols, mat->wbits, add_to_y);
-    s_caps.cpu_calls++;
-}
-
-void nrv_matvec_mat(const nrv_mat_t *W, const int8_t *x, const int32_t *bias, int32_t *y)
-{
-    if (!W)
-        return;
-    dispatch_matvec_strided(W, W->cols, x, bias, y, 0);
-}
-
-void nrv_matvec_i8(const int8_t *W, const int8_t *x, const int32_t *bias,
-                   int32_t *y, int rows, int cols, int calls_hint)
-{
-    nrv_mat_t m = nrv_mat_bind(W, rows, cols, calls_hint);
-    nrv_matvec_mat(&m, x, bias, y);
-}
-
-void nrv_gemv_q8(const nrv_mat_t *W, const int8_t *x, const int32_t *bias,
-                 int8_t *y, int rshift, int32_t out_min, int32_t out_max)
-{
-    if (!W || !y || W->rows <= 0)
-        return;
-    int32_t buf[32];
-    int n = s_caps.vmm_n ? (int)s_caps.vmm_n : NRV_VMM_FIXED_N;
-    for (int r0 = 0; r0 < W->rows; r0 += 32) {
-        int chunk = W->rows - r0;
-        if (chunk > 32)
-            chunk = 32;
-        nrv_mat_t sub = *W;
-        sub.rows = chunk;
-        sub.data = (W->wbits == 4)
-            ? (const void *)((const uint8_t *)W->data + (size_t)(r0 >> 1) * (size_t)W->cols)
-            : (const void *)((const int8_t *)W->data + (size_t)r0 * (size_t)W->cols);
-        if (sub.pack_buf && W->wbits == 8) {
-            int kt = (W->cols + 3) >> 2;
-            sub.pack_buf = W->pack_buf + (size_t)(r0 / n) * (size_t)(kt * n);
-            sub.pack_words = W->pack_words - (size_t)(sub.pack_buf - W->pack_buf);
+    } else if (actual == NRV_BE_TIGHT && hal->cfu_matvec) {
+        int reuse = 0;
+        if ((p->wflags & NRV_W_CONST) && !p->bp_exact && p->prec != NRV_PREC_PACKED4 &&
+            p->M * ((p->K + 3) / 4) <= (int32_t)s_caps.cfu_wbuf_words) {
+            reuse = (s_cfu_owner_id == p->plan_id) ? 1 : 2;
+            s_cfu_owner_id = p->plan_id;
+        }
+        if (p->bp_exact) {
+            /* Compute exact INT8 mod-2^32 via W8A8 CFU (equivalent bit-exact result). */
+            for (int32_t c = 0; c < N_vec; c++)
+                hal->cfu_matvec(p->A, p->lda, X + (size_t)c * (size_t)ldx,
+                                Y + (size_t)c * (size_t)ldy, p->M, p->K, 8, 0);
         } else {
-            sub.pack_buf = NULL;
+            int wb = (p->prec == NRV_PREC_PACKED4) ? 4 : 8;
+            for (int32_t c = 0; c < N_vec; c++) {
+                hal->cfu_matvec(p->A, p->lda, X + (size_t)c * (size_t)ldx,
+                                Y + (size_t)c * (size_t)ldy, p->M, p->K, wb, reuse);
+                if (reuse == 2) reuse = 1;
+            }
         }
-        dispatch_matvec_strided(&sub, W->cols, x, bias ? (bias + r0) : NULL, buf, 0);
-        for (int i = 0; i < chunk; i++)
-            y[r0 + i] = quant_clamp_s8(buf[i], rshift, out_min, out_max);
+    } else {
+        actual = NRV_BE_CPU;
     }
+
+    if (actual == NRV_BE_CPU) {
+        for (int32_t c = 0; c < N_vec; c++)
+            cpu_matvec(p->A, p->lda, X + (size_t)c * (size_t)ldx,
+                       Y + (size_t)c * (size_t)ldy, p->M, p->K,
+                       (p->prec == NRV_PREC_PACKED4) ? NRV_PREC_PACKED4 : NRV_PREC_EXACT);
+    }
+
+    uint32_t dt = (s_flags & NRV_F_TRACE) ? (read_cyc() - t0) : 0u;
+    s_stats.runs[actual]++;
+    s_stats.cycles[actual] += dt;
+    s_stats.pred_cycles[actual] += is_resident ? p->pred_next : p->pred_first;
+    return hw_err ? NRV_E_HW : NRV_OK;
 }
 
 /* ========================================================================= */
-/* General Batched GEMM (2D Weight-Stationary Blocking across N columns)     */
+/* One-shot convenience API                                                  */
 /* ========================================================================= */
 
-static void gemm_init_bias(int M, int N, const int32_t *bias_m, int32_t *C, int ldc)
+nrv_status_t nrv_gemv_i8(const int8_t *A, int32_t M, int32_t K, int32_t lda,
+                         const int8_t *x, int32_t *y)
 {
-    for (int m = 0; m < M; m++) {
-        int32_t b = bias_m ? bias_m[m] : 0;
+    if (!s_inited)
+        return NRV_E_STATE;
+    nrv_plan_t plan;
+    nrv_gemm_desc_t d = { A, M, K, lda, 1, NRV_W_MUTABLE, NRV_PREC_EXACT, NRV_BE_AUTO };
+    nrv_status_t st = nrv_gemm_plan(&plan, &d);
+    if (st != NRV_OK)
+        return st;
+    st = nrv_gemm_run(&plan, x, K, 1, y, M);
+    nrv_plan_release(&plan);
+    return st;
+}
+
+static void cpu_gemm_strided(const int8_t *A, const int8_t *B, int32_t *C,
+                             int32_t M, int32_t N, int32_t K,
+                             int32_t lda, int32_t ldb, int32_t ldc)
+{
+    for (int32_t m = 0; m < M; m++) {
+        const int8_t *ar = A + (size_t)m * (size_t)lda;
         int32_t *cr = C + (size_t)m * (size_t)ldc;
-        for (int n = 0; n < N; n++)
-            cr[n] = b;
+        for (int32_t n = 0; n < N; n++) {
+            uint32_t acc = 0u;
+            for (int32_t k = 0; k < K; k++)
+                acc += (uint32_t)((int32_t)ar[k] * (int32_t)B[(size_t)k * (size_t)ldb + n]);
+            cr[n] = (int32_t)acc;
+        }
     }
+    s_stats.runs[NRV_BE_CPU]++;
+    s_stats.cpu_fallbacks++;
 }
 
-void nrv_gemm_i8(int M, int N, int K,
-                 const int8_t *A, int lda,
-                 const int8_t *B, int ldb,
-                 const int32_t *bias_m,
-                 int32_t *C, int ldc)
+nrv_status_t nrv_gemm_i8(const int8_t *A, const int8_t *B, int32_t *C,
+                         int32_t M, int32_t N, int32_t K,
+                         int32_t lda, int32_t ldb, int32_t ldc)
 {
-    if (M <= 0 || N <= 0 || K <= 0 || !A || !B || !C)
-        return;
+    if (!s_inited)
+        return NRV_E_STATE;
+    if (!A || !B || !C || M <= 0 || N <= 0 || K <= 0 || lda < K || ldb < N || ldc < N)
+        return NRV_E_ARG;
 
-    nrv_dispatch_t target = nrv_sys_choose(M, K, N, 0);
-    if (target == NRV_DISPATCH_CPU) {
-        gemm_init_bias(M, N, bias_m, C, ldc);
-        for (int m = 0; m < M; m++) {
-            const int8_t *ar = A + (size_t)m * (size_t)lda;
-            int32_t *cr = C + (size_t)m * (size_t)ldc;
-            for (int k = 0; k < K; k++) {
-                int32_t av = (int32_t)ar[k];
-                const int8_t *br = B + (size_t)k * (size_t)ldb;
-                for (int n = 0; n < N; n++)
-                    cr[n] += av * (int32_t)br[n];
-            }
-        }
-        s_caps.cpu_calls += (uint32_t)N;
-        return;
+    nrv_plan_t plan;
+    nrv_gemm_desc_t d = { A, M, K, lda, N, NRV_W_CONST, NRV_PREC_EXACT, NRV_BE_AUTO };
+    nrv_status_t st = nrv_gemm_plan(&plan, &d);
+    if (st == NRV_E_NOMEM) {
+        d.wflags = NRV_W_MUTABLE;
+        st = nrv_gemm_plan(&plan, &d);
     }
+    if (st != NRV_OK)
+        return st;
+
+    nrv_plan_info_t info;
+    memset(&info, 0, sizeof(info));
+    if (nrv_plan_info(&plan, &info) != NRV_OK || info.backend == NRV_BE_CPU) {
+        nrv_plan_release(&plan);
+        cpu_gemm_strided(A, B, C, M, N, K, lda, ldb, ldc);
+        return NRV_OK;
+    }
+
+    /* Strip B into N_blk columns that fit inside remaining arena for B^T (N_blk*K) + Y^T (N_blk*M*4). */
+    size_t per_col = (size_t)K + (size_t)M * sizeof(int32_t) + 8u;
+    size_t avail = arena_avail();
+    int32_t n_blk = (per_col > 0u) ? (int32_t)(avail / per_col) : 0;
+    if (n_blk > N) n_blk = N;
+    if (n_blk < 1) {
+        nrv_plan_release(&plan);
+        cpu_gemm_strided(A, B, C, M, N, K, lda, ldb, ldc);
+        return NRV_OK;
+    }
+
+    size_t bt_off = 0u, bt_sz = 0u, yt_off = 0u, yt_sz = 0u;
+    int8_t  *bt = (int8_t *)arena_alloc((size_t)n_blk * (size_t)K, &bt_off, &bt_sz);
+    int32_t *yt = (int32_t *)arena_alloc((size_t)n_blk * (size_t)M * sizeof(int32_t), &yt_off, &yt_sz);
+    if (!bt || !yt) {
+        if (yt) arena_free(yt_off, yt_sz);
+        if (bt) arena_free(bt_off, bt_sz);
+        nrv_plan_release(&plan);
+        cpu_gemm_strided(A, B, C, M, N, K, lda, ldb, ldc);
+        return NRV_OK;
+    }
+
+    for (int32_t n0 = 0; n0 < N; n0 += n_blk) {
+        int32_t bn = N - n0;
+        if (bn > n_blk) bn = n_blk;
+        for (int32_t j = 0; j < bn; j++)
+            for (int32_t k = 0; k < K; k++)
+                bt[(size_t)j * (size_t)K + k] = B[(size_t)k * (size_t)ldb + n0 + j];
+        st = nrv_gemm_run(&plan, bt, K, bn, yt, M);
+        for (int32_t m = 0; m < M; m++)
+            for (int32_t j = 0; j < bn; j++)
+                C[(size_t)m * (size_t)ldc + n0 + j] = yt[(size_t)j * (size_t)M + m];
+    }
+
+    arena_free(yt_off, yt_sz);
+    arena_free(bt_off, bt_sz);
+    nrv_plan_release(&plan);
+    return st;
+}
+
+nrv_status_t nrv_sys_legacy_matvec(const int8_t *A, int32_t M, int32_t K, int32_t lda,
+                                   const int8_t *x, int32_t *y)
+{
+    if (!s_inited)
+        return NRV_E_STATE;
+    if (!A || !x || !y || M <= 0 || K <= 0 || lda < K)
+        return NRV_E_ARG;
+    const nrv_sys_hal_t *hal = active_hal();
+    if (!s_caps.has_legacy_npu || !hal->legacy_matvec)
+        return NRV_E_UNSUPPORTED;
+    if (hal->legacy_matvec(A, lda, x, NULL, y, M, K) != 0)
+        return NRV_E_HW;
+    return NRV_OK;
+}
+
+/* ========================================================================= */
+/* Banded-Toeplitz 1D correlation / FIR (zero im2col copy via XBASE)         */
+/* ========================================================================= */
+
+static void cpu_conv1d(const int8_t *h, int32_t F, int32_t T, int32_t C,
+                       const int8_t *x, int32_t stride, int32_t lout,
+                       int32_t *y, int32_t ldy, int reverse_taps)
+{
+    for (int32_t f = 0; f < F; f++) {
+        const int8_t *hf = h + (size_t)f * (size_t)T * (size_t)C;
+        int32_t *yf = y + (size_t)f * (size_t)ldy;
+        for (int32_t n = 0; n < lout; n++) {
+            uint32_t acc = 0u;
+            const int8_t *xn = x + (size_t)(n * stride) * (size_t)C;
+            for (int32_t t = 0; t < T; t++) {
+                int32_t ht = reverse_taps ? (T - 1 - t) : t;
+                for (int32_t c = 0; c < C; c++)
+                    acc += (uint32_t)((int32_t)hf[(size_t)ht * (size_t)C + c] *
+                                      (int32_t)xn[(size_t)t * (size_t)C + c]);
+            }
+            yf[n] = (int32_t)acc;
+        }
+    }
+    s_stats.runs[NRV_BE_CPU]++;
+}
+
+static nrv_status_t toep1d_exec(const int8_t *h, int32_t F, int32_t T, int32_t C,
+                                const int8_t *x, int32_t L, int32_t stride,
+                                int32_t *y, int32_t ldy, int reverse_taps)
+{
+    if (!s_inited)
+        return NRV_E_STATE;
+    if (!h || !x || !y || F <= 0 || T <= 0 || C <= 0 || L < T || stride <= 0)
+        return NRV_E_ARG;
+    int32_t lout = (L - T) / stride + 1;
+    if (ldy < lout)
+        return NRV_E_ARG;
 
     const nrv_sys_hal_t *hal = active_hal();
-    gemm_init_bias(M, N, bias_m, C, ldc);
+    if ((s_flags & NRV_F_CPU_ONLY) || !s_caps.has_vmm || !hal->vmm_run_raw ||
+        !hal->vmm_write_wmem || !hal->vmm_write_xmem) {
+        cpu_conv1d(h, F, T, C, x, stride, lout, y, ldy, reverse_taps);
+        return NRV_OK;
+    }
 
-    /* Choose (bm, bk) sub-tiles of A that stay resident inside WMEM/WBUF across all N columns. */
-    int n_arr = s_caps.vmm_n ? (int)s_caps.vmm_n : NRV_VMM_FIXED_N;
-    int sram_words = (target == NRV_DISPATCH_VMM && s_caps.has_vmm)
-        ? (int)s_caps.vmm_wmem_words
-        : (s_caps.has_cfu ? (int)s_caps.cfu_wbuf_words : 64);
-    int k_cap = NRV_K_SLAB_ELEMS;
-    if (target == NRV_DISPATCH_VMM && s_caps.has_vmm && (int)s_caps.vmm_xmem_words * 4 < k_cap)
-        k_cap = (int)s_caps.vmm_xmem_words * 4;
+    int32_t n_arr = s_caps.vmm_n ? (int32_t)s_caps.vmm_n : NRV_VMM_FIXED_N;
+    int32_t span = T + (n_arr - 1) * stride;
+    int32_t k_toep = span * C;
+    int32_t kt_toep = (k_toep + 3) / 4;
+    int32_t xcap = (int32_t)s_caps.vmm_xmem_words;
+    int32_t wcap = (int32_t)s_caps.vmm_wmem_words;
 
-    int8_t  xcol[NRV_K_SLAB_ELEMS];
-    int32_t c_acc[32];
+    /* Fall back to CPU when tiny filters make slot utilization too low (T < 3) or exceed 1-slab SRAM. */
+    if (T < 3 || kt_toep > xcap || (kt_toep * n_arr) > wcap || (int64_t)F * lout * T * C < 64) {
+        cpu_conv1d(h, F, T, C, x, stride, lout, y, ldy, reverse_taps);
+        return NRV_OK;
+    }
 
-    for (int k0 = 0; k0 < K; k0 += k_cap) {
-        int bk = K - k0;
-        if (bk > k_cap)
-            bk = k_cap;
-        int kt_bk = (bk + 3) >> 2;
-        int max_rows = (sram_words / (kt_bk * n_arr)) * n_arr;
-        if (max_rows < n_arr)
-            max_rows = n_arr;
-        if (max_rows > 32)
-            max_rows = 32;
+    s_wmem_owner_id = 0u;
+    int32_t n_jobs = (lout + n_arr - 1) / n_arr;
+    int32_t j_step_words = stride * C;              /* 4*stride*C bytes / 4 bytes = stride*C words */
+    int32_t max_jobs_in_xmem = 1 + (xcap - kt_toep) / j_step_words;
+    if (max_jobs_in_xmem < 1) max_jobs_in_xmem = 1;
+    int32_t f_per_wmem = wcap / (n_arr * kt_toep);
+    if (f_per_wmem < 1) f_per_wmem = 1;
+    if (f_per_wmem > F) f_per_wmem = F;
 
-        for (int m0 = 0; m0 < M; m0 += max_rows) {
-            int bm = M - m0;
-            if (bm > max_rows)
-                bm = max_rows;
-            nrv_mat_t tile = nrv_mat_bind(A + (size_t)m0 * (size_t)lda + k0, bm, bk, N);
-            (void)hal;
-            for (int n = 0; n < N; n++) {
-                for (int k = 0; k < bk; k++)
-                    xcol[k] = B[(size_t)(k0 + k) * (size_t)ldb + n];
-                memset(c_acc, 0, (size_t)bm * sizeof(int32_t));
-                dispatch_matvec_strided(&tile, lda, xcol, NULL, c_acc, 0);
-                for (int m = 0; m < bm; m++)
-                    C[(size_t)(m0 + m) * (size_t)ldc + n] += c_acc[m];
+    uint32_t t0 = read_cyc();
+    int32_t part[16];
+    uint32_t wbuf[64];
+
+    for (int32_t f0 = 0; f0 < F; f0 += f_per_wmem) {
+        int32_t bf = F - f0;
+        if (bf > f_per_wmem) bf = f_per_wmem;
+        /* Pack banded-Toeplitz weights for filters [f0..f0+bf) directly into WMEM. */
+        for (int32_t fi = 0; fi < bf; fi++) {
+            const int8_t *hf = h + (size_t)(f0 + fi) * (size_t)T * (size_t)C;
+            uint32_t wbase = (uint32_t)(fi * n_arr * kt_toep);
+            int32_t pos = 0;
+            uint32_t wdst = wbase;
+            for (int32_t kt = 0; kt < kt_toep; kt++) {
+                for (int32_t r = 0; r < n_arr; r++) {
+                    int32_t r_lo = r * stride * C;
+                    int32_t r_hi = r_lo + T * C;
+                    uint32_t w = 0u;
+                    for (int32_t j = 0; j < 4; j++) {
+                        int32_t col = 4 * kt + j;
+                        if (col >= r_lo && col < r_hi) {
+                            int32_t off = col - r_lo;
+                            int32_t tt = off / C;
+                            int32_t cc = off - tt * C;
+                            int32_t ht = reverse_taps ? (T - 1 - tt) : tt;
+                            w |= (uint32_t)(uint8_t)hf[(size_t)ht * (size_t)C + cc] << (8 * j);
+                        }
+                    }
+                    wbuf[pos++] = w;
+                    if (pos == 64 || (kt + 1 == kt_toep && r + 1 == n_arr)) {
+                        hal->vmm_write_wmem(wdst, wbuf, (size_t)pos);
+                        wdst += (uint32_t)pos;
+                        s_stats.w_words += (uint32_t)pos;
+                        pos = 0;
+                    }
+                }
+            }
+        }
+
+        /* Stream x chunks into XMEM overlapping seamlessly; advance XBASE by stride*C words per job. */
+        for (int32_t j0 = 0; j0 < n_jobs; j0 += max_jobs_in_xmem) {
+            int32_t jc = n_jobs - j0;
+            if (jc > max_jobs_in_xmem) jc = max_jobs_in_xmem;
+            int32_t x_byte0 = j0 * n_arr * stride * C;
+            int32_t x_need  = ((jc - 1) * n_arr * stride + span) * C;
+            int32_t x_len   = L * C - x_byte0;
+            if (x_len > x_need) x_len = x_need;
+            write_x_slice_to_vmm(hal, x + x_byte0, 0, x_len, 0u);
+            s_stats.x_words += (uint32_t)((x_len + 3) / 4);
+
+            for (int32_t fi = 0; fi < bf; fi++) {
+                uint32_t wbase = (uint32_t)(fi * n_arr * kt_toep);
+                int32_t *yf = y + (size_t)(f0 + fi) * (size_t)ldy;
+                for (int32_t ji = 0; ji < jc; ji++) {
+                    int32_t out0 = (j0 + ji) * n_arr;
+                    int32_t nout = lout - out0;
+                    if (nout > n_arr) nout = n_arr;
+                    uint32_t rowen = (1u << nout) - 1u;
+                    if (hal->vmm_run_raw(wbase, (uint32_t)(ji * j_step_words), (uint32_t)kt_toep,
+                                         rowen, 0, 1, 1, part, nout)) {
+                        cpu_conv1d(h, F, T, C, x, stride, lout, y, ldy, reverse_taps);
+                        return NRV_E_HW;
+                    }
+                    s_stats.jobs++;
+                    s_stats.acc_reads += (uint32_t)nout;
+                    for (int32_t r = 0; r < nout; r++)
+                        yf[out0 + r] = part[r];
+                }
             }
         }
     }
+
+    s_stats.runs[NRV_BE_LOOSE]++;
+    if (s_flags & NRV_F_TRACE)
+        s_stats.cycles[NRV_BE_LOOSE] += read_cyc() - t0;
+    return NRV_OK;
 }
 
-void nrv_gemm_q8(int M, int N, int K,
-                 const int8_t *A, int lda,
-                 const int8_t *B, int ldb,
-                 const int32_t *bias_m,
-                 int8_t *C, int ldc,
-                 int rshift, int32_t out_min, int32_t out_max)
+nrv_status_t nrv_corr1d_i8(const int8_t *h, int32_t F, int32_t T, int32_t C,
+                           const int8_t *x, int32_t L, int32_t stride,
+                           int32_t *y, int32_t ldy)
 {
-    if (M <= 0 || N <= 0 || K <= 0 || !A || !B || !C)
-        return;
+    return toep1d_exec(h, F, T, C, x, L, stride, y, ldy, 0);
+}
 
-    int32_t blk[16 * 8];
-    for (int m0 = 0; m0 < M; m0 += 16) {
-        int bm = M - m0;
-        if (bm > 16)
-            bm = 16;
-        for (int n0 = 0; n0 < N; n0 += 8) {
-            int bn = N - n0;
-            if (bn > 8)
-                bn = 8;
-            nrv_gemm_i8(bm, bn, K,
-                        A + (size_t)m0 * (size_t)lda, lda,
-                        B + n0, ldb,
-                        bias_m ? (bias_m + m0) : NULL,
-                        blk, bn);
-            for (int m = 0; m < bm; m++)
-                for (int n = 0; n < bn; n++)
-                    C[(size_t)(m0 + m) * (size_t)ldc + (n0 + n)] =
-                        quant_clamp_s8(blk[m * bn + n], rshift, out_min, out_max);
-        }
-    }
+nrv_status_t nrv_fir_i8(const int8_t *h, int32_t F, int32_t T, int32_t C,
+                        const int8_t *x, int32_t L, int32_t stride,
+                        int32_t *y, int32_t ldy)
+{
+    return toep1d_exec(h, F, T, C, x, L, stride, y, ldy, 1);
 }
 
 /* ========================================================================= */
-/* DSP & Spatial Workloads (Causal FIR, 1D Correlation, 2D Convolution)      */
+/* General 2D NHWC convolution / stencil                                     */
 /* ========================================================================= */
 
-static void fir_exec(const int8_t *x, int x_len,
-                     const int8_t *taps_ch_first, int n_ch, int n_taps,
-                     const int32_t *bias, int32_t *y32, int8_t *y8, int rshift)
+static void fill_conv2d_patch(const int8_t *x, const nrv_conv2d_geo_t *g,
+                              int32_t oy, int32_t ox, int8_t *dst)
 {
-    if (!x || !taps_ch_first || (!y32 && !y8) || x_len <= 0 || n_ch <= 0 || n_taps <= 0)
-        return;
-
-    if (nrv_sys_choose(n_ch, n_taps, x_len, 0) == NRV_DISPATCH_CPU) {
-        for (int ch = 0; ch < n_ch; ch++) {
-            const int8_t *h = taps_ch_first + (size_t)ch * (size_t)n_taps;
-            int32_t b = bias ? bias[ch] : 0;
-            for (int t = 0; t < x_len; t++) {
-                int32_t acc = b;
-                int klim = t + 1 < n_taps ? t + 1 : n_taps;
-                for (int k = 0; k < klim; k++)
-                    acc += (int32_t)h[k] * (int32_t)x[t - k];
-                size_t idx = (size_t)ch * (size_t)x_len + (size_t)t;
-                if (y32)
-                    y32[idx] = acc;
-                else
-                    y8[idx] = quant_clamp_s8(acc, rshift, -128, 127);
-            }
-        }
-        s_caps.cpu_calls += (uint32_t)x_len;
-        return;
-    }
-
-    int8_t  xtap[NRV_K_SLAB_ELEMS];
-    int32_t ycol[32];
-
-    if (y32) {
-        for (int ch = 0; ch < n_ch; ch++) {
-            int32_t b = bias ? bias[ch] : 0;
-            int32_t *yo = y32 + (size_t)ch * (size_t)x_len;
-            for (int t = 0; t < x_len; t++)
-                yo[t] = b;
-        }
-        for (int ch0 = 0; ch0 < n_ch; ch0 += 32) {
-            int bm = n_ch - ch0;
-            if (bm > 32)
-                bm = 32;
-            for (int k0 = 0; k0 < n_taps; k0 += NRV_K_SLAB_ELEMS) {
-                int bk = n_taps - k0;
-                if (bk > NRV_K_SLAB_ELEMS)
-                    bk = NRV_K_SLAB_ELEMS;
-                nrv_mat_t sub = nrv_mat_bind(taps_ch_first + (size_t)ch0 * (size_t)n_taps + k0,
-                                             bm, bk, x_len);
-                for (int t = 0; t < x_len; t++) {
-                    for (int k = 0; k < bk; k++) {
-                        int xi = t - (k0 + k);
-                        xtap[k] = (xi >= 0) ? x[xi] : 0;
-                    }
-                    dispatch_matvec_strided(&sub, n_taps, xtap, NULL, ycol, 0);
-                    for (int m = 0; m < bm; m++)
-                        y32[(size_t)(ch0 + m) * (size_t)x_len + t] += ycol[m];
-                }
-            }
-        }
-        return;
-    }
-
-    /* INT8 FIR: keep output accumulators in a bounded 16x8 block across K-slabs */
-    int32_t blk[16 * 8];
-    for (int ch0 = 0; ch0 < n_ch; ch0 += 16) {
-        int bm = n_ch - ch0;
-        if (bm > 16)
-            bm = 16;
-        for (int t0 = 0; t0 < x_len; t0 += 8) {
-            int bt = x_len - t0;
-            if (bt > 8)
-                bt = 8;
-            for (int m = 0; m < bm; m++) {
-                int32_t b = bias ? bias[ch0 + m] : 0;
-                for (int j = 0; j < bt; j++)
-                    blk[m * bt + j] = b;
-            }
-            for (int k0 = 0; k0 < n_taps; k0 += NRV_K_SLAB_ELEMS) {
-                int bk = n_taps - k0;
-                if (bk > NRV_K_SLAB_ELEMS)
-                    bk = NRV_K_SLAB_ELEMS;
-                nrv_mat_t sub = nrv_mat_bind(taps_ch_first + (size_t)ch0 * (size_t)n_taps + k0,
-                                             bm, bk, bt);
-                for (int j = 0; j < bt; j++) {
-                    for (int k = 0; k < bk; k++) {
-                        int xi = (t0 + j) - (k0 + k);
-                        xtap[k] = (xi >= 0) ? x[xi] : 0;
-                    }
-                    dispatch_matvec_strided(&sub, n_taps, xtap, NULL, ycol, 0);
-                    for (int m = 0; m < bm; m++)
-                        blk[m * bt + j] += ycol[m];
-                }
-            }
-            for (int m = 0; m < bm; m++)
-                for (int j = 0; j < bt; j++)
-                    y8[(size_t)(ch0 + m) * (size_t)x_len + (t0 + j)] =
-                        quant_clamp_s8(blk[m * bt + j], rshift, -128, 127);
-        }
-    }
-}
-
-void nrv_fir_i32(const int8_t *x, int x_len,
-                 const int8_t *taps_ch_first, int n_ch, int n_taps,
-                 const int32_t *bias, int32_t *y_ch_first)
-{
-    fir_exec(x, x_len, taps_ch_first, n_ch, n_taps, bias, y_ch_first, NULL, 0);
-}
-
-void nrv_fir_i8(const int8_t *x, int x_len,
-                const int8_t *taps_ch_first, int n_ch, int n_taps,
-                const int32_t *bias, int8_t *y_ch_first, int rshift)
-{
-    fir_exec(x, x_len, taps_ch_first, n_ch, n_taps, bias, NULL, y_ch_first, rshift);
-}
-
-void nrv_corr1d_i32(const int8_t *sig, int sig_len,
-                    const int8_t *tmpl, int n_tmpl, int tmpl_len,
-                    int32_t *out)
-{
-    if (!sig || !tmpl || !out || sig_len < tmpl_len || n_tmpl <= 0 || tmpl_len <= 0)
-        return;
-    int out_len = sig_len - tmpl_len + 1;
-    nrv_mat_t W = nrv_mat_bind(tmpl, n_tmpl, tmpl_len, out_len);
-    for (int m = 0; m < n_tmpl; m++)
-        for (int s = 0; s < out_len; s++)
-            out[(size_t)m * (size_t)out_len + s] = 0;
-
-    if (n_tmpl <= 32) {
-        int32_t ycol[32];
-        for (int s = 0; s < out_len; s++) {
-            dispatch_matvec_strided(&W, tmpl_len, sig + s, NULL, ycol, 0);
-            for (int m = 0; m < n_tmpl; m++)
-                out[(size_t)m * (size_t)out_len + s] = ycol[m];
-        }
-        return;
-    }
-
-    for (int m0 = 0; m0 < n_tmpl; m0 += 32) {
-        int bm = n_tmpl - m0;
-        if (bm > 32)
-            bm = 32;
-        nrv_mat_t sub = nrv_mat_bind(tmpl + (size_t)m0 * (size_t)tmpl_len, bm, tmpl_len, out_len);
-        int32_t ycol[32];
-        for (int s = 0; s < out_len; s++) {
-            dispatch_matvec_strided(&sub, tmpl_len, sig + s, NULL, ycol, 0);
-            for (int m = 0; m < bm; m++)
-                out[(size_t)(m0 + m) * (size_t)out_len + s] = ycol[m];
-        }
-    }
-}
-
-static void fill_conv2d_slab(const int8_t *x, const nrv_conv2d_spec_t *s,
-                             int oy, int ox, int k0, int bk, int8_t *dst)
-{
-    int kw_c = s->k_w * s->in_c;
-    for (int i = 0; i < bk; i++) {
-        int idx = k0 + i;
-        int ky = idx / kw_c;
-        int rem = idx - ky * kw_c;
-        int kx = rem / s->in_c;
-        int c  = rem - kx * s->in_c;
-        int iy = oy * s->s_h - s->pad_h + ky;
-        int ix = ox * s->s_w - s->pad_w + kx;
-        if (iy < 0 || iy >= s->in_h || ix < 0 || ix >= s->in_w)
-            dst[i] = 0;
-        else
-            dst[i] = x[((size_t)iy * (size_t)s->in_w + (size_t)ix) * (size_t)s->in_c + c];
-    }
-}
-
-static void conv2d_exec(const int8_t *x, const nrv_conv2d_spec_t *s,
-                        const int8_t *W_ohwi, const int32_t *bias,
-                        int32_t *y32, int8_t *y8,
-                        int rshift, int32_t out_min, int32_t out_max)
-{
-    if (!x || !s || !W_ohwi || s->in_h <= 0 || s->in_w <= 0 || s->in_c <= 0 ||
-        s->out_c <= 0 || s->k_h <= 0 || s->k_w <= 0 || s->s_h <= 0 || s->s_w <= 0)
-        return;
-
-    int oh = (s->in_h + 2 * s->pad_h - s->k_h) / s->s_h + 1;
-    int ow = (s->in_w + 2 * s->pad_w - s->k_w) / s->s_w + 1;
-    if (oh <= 0 || ow <= 0)
-        return;
-
-    int K = s->k_h * s->k_w * s->in_c;
-    int n_pix = oh * ow;
-    int8_t col[NRV_IM2COL_STACK];
-    int zero_copy_1x1 = (s->k_h == 1 && s->k_w == 1 && s->pad_h == 0 && s->pad_w == 0);
-    int32_t tmp32[32];
-
-    for (int oy = 0; oy < oh; oy++) {
-        for (int ox = 0; ox < ow; ox++) {
-            size_t pix = (size_t)oy * (size_t)ow + (size_t)ox;
-            size_t yoff = pix * (size_t)s->out_c;
-            if (K <= NRV_IM2COL_STACK) {
-                const int8_t *xp;
-                if (zero_copy_1x1) {
-                    xp = x + ((size_t)(oy * s->s_h) * (size_t)s->in_w + (size_t)(ox * s->s_w)) * (size_t)s->in_c;
-                } else {
-                    fill_conv2d_slab(x, s, oy, ox, 0, K, col);
-                    xp = col;
-                }
-                nrv_mat_t W = nrv_mat_bind(W_ohwi, s->out_c, K, n_pix);
-                if (y32) {
-                    nrv_matvec_mat(&W, xp, bias, y32 + yoff);
-                } else {
-                    nrv_gemv_q8(&W, xp, bias, y8 + yoff, rshift, out_min, out_max);
-                }
+    for (int32_t ky = 0; ky < g->KH; ky++) {
+        int32_t iy = oy * g->stride_h - g->pad_t + ky;
+        for (int32_t kx = 0; kx < g->KW; kx++) {
+            int32_t ix = ox * g->stride_w - g->pad_l + kx;
+            int8_t *dp = dst + ((size_t)ky * (size_t)g->KW + (size_t)kx) * (size_t)g->Cin;
+            if (iy < 0 || iy >= g->H || ix < 0 || ix >= g->W) {
+                memset(dp, (uint8_t)g->pad_val, (size_t)g->Cin);
             } else {
-                for (int oc0 = 0; oc0 < s->out_c; oc0 += 32) {
-                    int bm = s->out_c - oc0;
-                    if (bm > 32)
-                        bm = 32;
-                    int32_t *acc_dst = y32 ? (y32 + yoff + oc0) : tmp32;
-                    for (int m = 0; m < bm; m++)
-                        acc_dst[m] = bias ? bias[oc0 + m] : 0;
-                    for (int k0 = 0; k0 < K; k0 += NRV_IM2COL_STACK) {
-                        int bk = K - k0;
-                        if (bk > NRV_IM2COL_STACK)
-                            bk = NRV_IM2COL_STACK;
-                        fill_conv2d_slab(x, s, oy, ox, k0, bk, col);
-                        nrv_mat_t sub = nrv_mat_bind(W_ohwi + (size_t)oc0 * (size_t)K + k0, bm, bk, n_pix);
-                        dispatch_matvec_strided(&sub, K, col, NULL, acc_dst, 1);
-                    }
-                    if (y8) {
-                        for (int m = 0; m < bm; m++)
-                            y8[yoff + oc0 + m] = quant_clamp_s8(acc_dst[m], rshift, out_min, out_max);
-                    }
-                }
+                const int8_t *xp = x + ((size_t)iy * (size_t)g->W + (size_t)ix) * (size_t)g->Cin;
+                memcpy(dp, xp, (size_t)g->Cin);
             }
         }
     }
 }
 
-void nrv_conv2d_raw_i32(const int8_t *x, const nrv_conv2d_spec_t *spec,
-                        const int8_t *W_ohwi, const int32_t *bias, int32_t *y)
+nrv_status_t nrv_conv2d_raw_i8(const nrv_conv2d_geo_t *g, const int8_t *x,
+                               const int8_t *k, int32_t *y)
 {
-    conv2d_exec(x, spec, W_ohwi, bias, y, NULL, 0, -128, 127);
-}
+    if (!s_inited)
+        return NRV_E_STATE;
+    if (!g || !x || !k || !y || g->H <= 0 || g->W <= 0 || g->Cin <= 0 || g->Cout <= 0 ||
+        g->KH <= 0 || g->KW <= 0 || g->stride_h <= 0 || g->stride_w <= 0 ||
+        g->pad_t < 0 || g->pad_l < 0 || g->pad_b < 0 || g->pad_r < 0)
+        return NRV_E_ARG;
 
-void nrv_conv2d_raw_i8(const int8_t *x, const nrv_conv2d_spec_t *spec,
-                       const int8_t *W_ohwi, const int32_t *bias, int8_t *y,
-                       int rshift, int32_t out_min, int32_t out_max)
-{
-    conv2d_exec(x, spec, W_ohwi, bias, NULL, y, rshift, out_min, out_max);
+    int32_t oh = (g->H + g->pad_t + g->pad_b - g->KH) / g->stride_h + 1;
+    int32_t ow = (g->W + g->pad_l + g->pad_r - g->KW) / g->stride_w + 1;
+    if (oh <= 0 || ow <= 0)
+        return NRV_E_ARG;
+
+    int32_t K = g->KH * g->KW * g->Cin;
+    int32_t n_pix = oh * ow;
+
+    nrv_plan_t plan;
+    nrv_gemm_desc_t d = { k, g->Cout, K, K, n_pix, NRV_W_CONST, NRV_PREC_EXACT, NRV_BE_AUTO };
+    nrv_status_t st = nrv_gemm_plan(&plan, &d);
+    if (st == NRV_E_NOMEM) {
+        d.wflags = NRV_W_MUTABLE;
+        st = nrv_gemm_plan(&plan, &d);
+    }
+    if (st != NRV_OK)
+        return st;
+
+    nrv_plan_info_t info;
+    memset(&info, 0, sizeof(info));
+    if (nrv_plan_info(&plan, &info) != NRV_OK || info.backend == NRV_BE_CPU ||
+        arena_avail() < (size_t)K + 8u) {
+        nrv_plan_release(&plan);
+        for (int32_t oy = 0; oy < oh; oy++) {
+            for (int32_t ox = 0; ox < ow; ox++) {
+                int32_t *yo = y + ((size_t)oy * (size_t)ow + ox) * (size_t)g->Cout;
+                for (int32_t oc = 0; oc < g->Cout; oc++) {
+                    uint32_t acc = 0u;
+                    const int8_t *ko = k + (size_t)oc * (size_t)K;
+                    for (int32_t ky = 0; ky < g->KH; ky++) {
+                        int32_t iy = oy * g->stride_h - g->pad_t + ky;
+                        for (int32_t kx = 0; kx < g->KW; kx++) {
+                            int32_t ix = ox * g->stride_w - g->pad_l + kx;
+                            const int8_t *wk = ko + ((size_t)ky * (size_t)g->KW + (size_t)kx) * (size_t)g->Cin;
+                            if (iy < 0 || iy >= g->H || ix < 0 || ix >= g->W) {
+                                for (int32_t c = 0; c < g->Cin; c++)
+                                    acc += (uint32_t)((int32_t)wk[c] * (int32_t)g->pad_val);
+                            } else {
+                                const int8_t *xp = x + ((size_t)iy * (size_t)g->W + (size_t)ix) * (size_t)g->Cin;
+                                for (int32_t c = 0; c < g->Cin; c++)
+                                    acc += (uint32_t)((int32_t)wk[c] * (int32_t)xp[c]);
+                            }
+                        }
+                    }
+                    yo[oc] = (int32_t)acc;
+                }
+            }
+        }
+        s_stats.runs[NRV_BE_CPU]++;
+        return NRV_OK;
+    }
+
+    size_t c_avail = arena_avail();
+    int32_t max_b = (c_avail > 8u) ? (int32_t)((c_avail - 8u) / (size_t)K) : 0;
+    if (max_b > (int32_t)info.cols_per_chunk && info.cols_per_chunk > 1u)
+        max_b = (int32_t)info.cols_per_chunk;
+    if (max_b > n_pix) max_b = n_pix;
+    if (max_b < 1)     max_b = 1;
+
+    size_t c_off = 0u, c_sz = 0u;
+    int8_t *col = (int8_t *)arena_alloc((size_t)max_b * (size_t)K, &c_off, &c_sz);
+    if (!col) {
+        nrv_plan_release(&plan);
+        return NRV_E_NOMEM;
+    }
+    int32_t pix = 0;
+    while (pix < n_pix) {
+        int32_t bp = n_pix - pix;
+        if (bp > max_b) bp = max_b;
+        for (int32_t j = 0; j < bp; j++) {
+            int32_t p = pix + j;
+            fill_conv2d_patch(x, g, p / ow, p % ow, col + (size_t)j * (size_t)K);
+        }
+        st = nrv_gemm_run(&plan, col, K, bp, y + (size_t)pix * (size_t)g->Cout, g->Cout);
+        pix += bp;
+    }
+    arena_free(c_off, c_sz);
+    nrv_plan_release(&plan);
+    return st;
 }
