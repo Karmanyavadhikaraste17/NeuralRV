@@ -46,6 +46,10 @@ honest findings in `models/flagship_study/RESULTS.md`.
    data (`81,918` train / `5,055` val / `5,688` test) via `models/kws_dscnn/run_kws_pc.py`, verified
    bit-exact golden INT8/W4A8/cascade sweep (`models/kws_dscnn/RESULTS.md` & `runs/full_20261220/`),
    and added Section V-C to `main.tex`.
+   **Still open, script ready:** `python models/kws_dscnn/kws_static_vs_cascade.py` on the PC that holds the KWS
+   features. It compares the cascade with the best of all 64 static INT4/INT8 assignments (choices on validation,
+   test once, exact McNemar and 95 % interval). **This decides P2 on KWS: if the static mix wins at equal accuracy,
+   the energy claim is dropped.** Checked here only on augmented copies of the 60 stored clips, not on the dataset.
 4. **MIMII (or ToyADMOS) anomaly detection.** Open: Zenodo raw MIMII archives are 6.6–10.4 GB each
    (DCASE2020 single-channel MIMII is ~1.0–1.3 GB per machine). Needs full training pipeline if added.
 5. **Software-gated vs hardware-gated baseline.** RTL SoC cycle comparison already measured (`sdk`
