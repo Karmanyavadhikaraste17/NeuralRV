@@ -138,6 +138,18 @@ sed -n 's/^\[UART\] \(.*cycles\), .*/      plain C  \1/p' "$LOG/$name-0.log"
     sed -n 's/^\[UART\] \(.*cycles\), .*/      nrvcc    \1/p' "$LOG/$name-1.log"
   else echo "FAIL  $name (see $LOG/$name-*.log)"; fail=$((fail+1)); fi
 
+  # energy_bench: every job as plain C and on the array, same checksums, marker pulses seen
+  name=energy_bench; ok=1
+  for job in 1 2 3; do for cc in 0 1; do
+    l="$LOG/$name-$job$cc"
+    make -s -C "$SDK" APP="examples/$name" NRVCC=$cc APP_CFLAGS="-DJOB=$job -DREPS=1 -DNEVENTS=2 -DIDLE_MS=2 -DSYNC_MS=1" BUILD_ROOT="$B" > "$l.build" 2>&1 && \
+      NRV_NPU_V2=1 bash "$HERE/run_example.sh" "$B/$name/$name.imem.hex" 9000000 > "$l.log" 2>&1 && \
+      grep -q "NRVBENCH DONE" "$l.log" && [ "$(grep -c 'GPIO.*OUT=0x00000020' "$l.log")" = 6 ] || ok=0
+    grep -o "checksum [0-9]*" "$l.log" > "$l.sum"
+  done; cmp -s "$LOG/$name-${job}0.sum" "$LOG/$name-${job}1.sum" || ok=0; done
+  if [ $ok = 1 ]; then echo "PASS  $name (3 jobs, C and array, same results)"
+  else echo "FAIL  $name (see $LOG/$name-*.log)"; fail=$((fail+1)); fi
+
   # keyword spotting network through libnrv
   name=kws_speech
   if [ "${SIM:-$(command -v verilator >/dev/null 2>&1 && echo verilator || echo iverilog)}" = verilator ]; then

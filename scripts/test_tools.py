@@ -6,6 +6,7 @@
   * tools/energy/ina226_logger.py --selftest and on the stored power_monitor simulation log
   * tools/energy/estimate.py on the stored always_on_vibration simulation logs (FPGA + ASIC YAML)
 """
+import shutil
 import os, random, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -60,6 +61,9 @@ rc, out = run([E / "ina226_logger.py", "--selftest"])
 check("ina226_logger --selftest", rc == 0 and "SELFTEST PASSED" in out)
 rc, out = run([E / "ina226_logger.py", "--file", E / "examples" / "sim_power_monitor.log"])
 check("ina226_logger on sim log", rc == 0 and "events 4/4" in out, out.splitlines()[-2] if out else "")
+if shutil.which("g++"):
+    rc, out = run([E / "ina226_meter" / "host_test" / "test_meter.py"])
+    check("ina226_meter sketch on a mock board, read by the logger", rc == 0 and "METER HOST TEST PASSED" in out)
 for y in ("power_fpga_de2115.yaml", "power_asic_sky130.yaml"):
     for lg in ("sim_always_on_cascade.log", "sim_always_on_cascade_vmm.log"):
         rc, out = run([E / "estimate.py", "--power", E / y, "--from-log", E / "examples" / lg])

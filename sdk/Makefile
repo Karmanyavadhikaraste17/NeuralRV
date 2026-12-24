@@ -81,7 +81,7 @@ endif
 ARCH     := -march=rv32im_zicsr -mabi=ilp32
 DEFS     := -DNRV_CLK_HZ=$(CLK_HZ)UL -DNRV_UART_BAUD=$(BAUD)UL $(APP_DEFS)
 INCS     := -I$(SDK)/include -I$(APP_DIR) $(APP_INCS)
-WARN     := -Wall -Wextra -Wno-unused-parameter $(if $(filter 1,$(WERROR)),-Werror,)
+WARN     := -Wall -Wextra -Wno-unused-parameter $(if $(filter 1,$(WERROR)),-Werror,) -Wno-unknown-pragmas
 COMMON   := $(ARCH) $(OPT) -g -ffunction-sections -fdata-sections -fno-common $(WARN) $(DEFS) $(INCS) $(APP_CFLAGS)
 
 ifeq ($(LIBC),picolibc)

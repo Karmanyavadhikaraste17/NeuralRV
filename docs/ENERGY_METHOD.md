@@ -72,6 +72,27 @@ Procedure:
    the previous conversion window), averages P_idle and P_active, computes per-event
    E = (P_event - P_idle) * t_event and gives a 95 % Student-t confidence interval.
 
+**Recommended for C against array: a separate meter** (added 25 Dec 2026). `sdk/examples/energy_bench` repeats
+one job between sleep gaps and raises a marker pin while it works. `tools/energy/ina226_meter` (an Arduino sketch
+for a second, **3.3 V** microcontroller such as an ESP32) reads the INA226 and the marker, so the measured
+CPU never does I2C. Wiring is in the sketch's header.
+1. In `synth/NeuralRV_DE2_115.qsf` enable `NRV_NPU_V2=1` and the `NRV_BOARD_I2C` lines (check the pins in the board
+   manual), compile. PIN_AB22 is then the marker.
+2. Upload the sketch (it waits for the start pulses of the program, so the order of the next two steps does not matter), then `python tools/energy/ina226_logger.py --port COM7 --reps 40 --out job1_c.csv`.
+3. Start the program. Set `NRV_NPU_V2=1` in the environment for both builds:
+   `make -C sdk APP=examples/energy_bench NRVCC=0 APP_CFLAGS=-DJOB=1 flash-jtag` (plain C), later the same with `NRVCC=1` (array).
+4. Repeat for `JOB=2` and `JOB=3`. Compare **E/job**. The same bitstream must be used for both builds.
+
+The array version finishes sooner, so its saving above idle and its shorter time at the board's floor power are two
+different results: report E/job net and gross.
+
+What these numbers mean, and what they do not:
+* On the FPGA no clock is gated while the CPU sleeps, so "idle" still contains the clock tree. Net energy is a difference in
+  switching activity on a board of 1 to 3 W, seen through its regulators. It ranks plain C against the array **on this board**.
+* It gives no pJ/MAC and must not be compared with the SKY130 figures.
+* PIN_AB22/AC15 share an I/O bank with some 7-segment pins. The first compile with `NRV_BOARD_I2C` must show whether the
+  3.3 V standard fits there; that compile has not been run yet.
+
 **Observer effect (seen in simulation):** if the board measures *itself*, the sampling
 ISR (two soft-I2C register reads, ~12 k cycles each sample at 25 MHz) keeps the CPU
 awake ~50 % of the idle phase. In the simulated run the "idle" power was 170 mW instead

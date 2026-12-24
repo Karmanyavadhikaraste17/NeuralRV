@@ -16,7 +16,8 @@ including simulator logs with "[UART] " prefixes), and computes:
     python tools/energy/ina226_logger.py --selftest                         synthetic check
 
 Sample handling: every INA226 reading averages the previous conversion window, so the
-first --settle samples after each phase change are discarded (default 1).
+first --settle samples after each phase change are discarded (default 1; 2 for the external meter, which does
+not run in step with the conversions).
 Input lines (see power_monitor/main.c):
   NRVPWR,v1,clk_hz=..,shunt_mohm=..,sample_us=..,mode=..
   S,t_us,phase,bus_mV,shunt_uV,current_uA,power_uW
@@ -134,7 +135,8 @@ def main(argv=None):
     ap.add_argument("--file")
     ap.add_argument("--out", help="save the raw CSV lines (live mode)")
     ap.add_argument("--json", help="write the result as JSON")
-    ap.add_argument("--settle", type=int, default=1)
+    ap.add_argument("--settle", type=int, default=None, help="samples dropped after a phase change (default 1; 2 for the external meter)")
+    ap.add_argument("--reps", type=int, default=1, help="jobs per marked event (energy_bench REPS)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args(argv)
     if a.selftest:
@@ -150,6 +152,8 @@ def main(argv=None):
             while True:
                 ln = sp.readline().decode(errors="replace")
                 if not ln:
+                    if not lines:
+                        continue                        # nothing yet: the board is still being programmed
                     break
                 lines.append(ln.rstrip())
                 print(ln.rstrip())
@@ -161,8 +165,17 @@ def main(argv=None):
         lines = open(a.file, errors="replace").read().splitlines()
     else:
         ap.error("--port, --file or --selftest")
-    r = analyse(*parse(lines), settle=a.settle)
+    hdr, S, E = parse(lines)
+    settle = a.settle if a.settle is not None else 2 if hdr.get("mode") == "ext" else 1
+    r = analyse(hdr, S, E, settle=settle)
     report(r)
+    if a.reps > 1:
+        r["reps"] = a.reps
+        r["e_job_net_uj"] = r["e_inference_net_uj"] / a.reps
+        print(f"E/job (active - idle)       = {r['e_job_net_uj']:.1f} +- {r['e_inference_net_ci95_uj'] / a.reps:.1f} uJ "
+              f"({a.reps} jobs per event)")
+        r["e_job_gross_uj"] = r["e_inference_gross_uj"] / a.reps
+        print(f"E/job (gross)               = {r['e_job_gross_uj']:.1f} uJ")
     if a.json:
         json.dump(r, open(a.json, "w"), indent=1)
     return 0
