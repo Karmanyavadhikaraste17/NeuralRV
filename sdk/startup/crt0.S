@@ -128,4 +128,8 @@ __nrv_trap_entry:
     lw      t6, 60(sp)
     addi    sp, sp, 64
     mret
+#ifndef NRV_NO_MRET_PAD
+    nop                             /* RTL before 25 Dec 2026 executes the word after mret */
+    nop
+#endif
     .size   __nrv_trap_entry, . - __nrv_trap_entry

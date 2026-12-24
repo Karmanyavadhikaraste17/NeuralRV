@@ -3,6 +3,13 @@
 All notable changes to NeuralRV. Dates are in 2026. Version numbers follow the
 integration bundles (v1 to v4) used during development.
 
+## [Unreleased]
+
+### Fixed
+* **CPU: the instruction behind MRET was executed after every trap return** and overwrote `t0` (`docs/RTL_FIXES.md` G1).
+  Programs with interrupts could give wrong results or restart. Rebuild the bitstream; programs built with the new
+  `crt0.S` are also safe on old bitstreams. New test: `sdk/examples/irq_stress`.
+
 ## [0.5.0] - 25 Dec - the array from plain C
 
 ### Added

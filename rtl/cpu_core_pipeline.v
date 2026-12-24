@@ -425,7 +425,9 @@ module cpu_core_pipeline #(
             idex_npu_swap_trigger  <= 1'b0;
             idex_is_wfi            <= 1'b0;
         end else if (!stall_idex_exmem) begin
-            if (ex_flush | load_use_hazard | npu_wait_stall | trap_take | sleep_stall) begin
+            // mret_take (fix, 25 Dec 2026): without it the instruction behind MRET, already in ID,
+            // entered EX and executed after every trap return (sdk/examples/irq_stress).
+            if (ex_flush | load_use_hazard | npu_wait_stall | trap_take | mret_take | sleep_stall) begin
                 // Synchronous Bubble Insertion: clear active flags to create a NOP in EX
                 idex_valid             <= 1'b0;
                 idex_reg_write         <= 1'b0;

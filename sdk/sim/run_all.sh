@@ -126,6 +126,14 @@ sed -n 's/^\[UART\] \(.*cycles\), .*/      plain C  \1/p' "$LOG/$name-0.log"
     sed -n 's/^\[UART\] \(.*cycles\), .*/      nrvcc    \1/p' "$LOG/$name-1.log"
   else echo "FAIL  $name (see $LOG/$name-*.log)"; fail=$((fail+1)); fi
 
+  # timer interrupts during array jobs, without the MRET padding: checks the CPU itself
+  name=irq_stress
+  if make -s -C "$SDK" APP="examples/$name" NRVCC=1 APP_CFLAGS="-DNRV_NO_MRET_PAD" BUILD_ROOT="$B" > "$LOG/$name.build" 2>&1 && \
+     NRV_NPU_V2=1 bash "$HERE/run_example.sh" "$B/$name/$name.imem.hex" 30000000 > "$LOG/$name.log" 2>&1 && \
+     grep -q "IRQ STRESS PASSED" "$LOG/$name.log"; then
+    echo "PASS  $name (5 interrupt rates during array jobs, all results right)"
+  else echo "FAIL  $name (see $LOG/$name.log)"; fail=$((fail+1)); fi
+
   # keyword spotting network through libnrv
   name=kws_speech
   if [ "${SIM:-$(command -v verilator >/dev/null 2>&1 && echo verilator || echo iverilog)}" = verilator ]; then

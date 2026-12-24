@@ -114,6 +114,15 @@ legacy NPU and DMA need full-word writes, no coherence.
 | F7 | `npu_local_ram.v` | The read was `if (ena) if (we) write else dout <= ram[addr]` (read enable folded into the output register), which Quartus did not map to M9K. Now: unconditional synchronous read + external `rd_*`/`hold_*` registers that keep the last read value: cycle-identical outputs (16x16 GEMV still 4,425 cycles, verified against the old module). | `tb_ram_test`, `tb_axi4_npu_double_buffer`, `tb_soc_top_pipeline` |
 | F8 | `scripts/elf2hex.py`, `scripts/build_sim_fw.sh`, `sdk/tools/flash_jtag.py` | `--lanes` writes the DMEM lane files; `flash_jtag.py` writes them next to FIRMWARE_HEX and updates the 8-bit-wide `data_mem` `.hdl.mif` files per byte lane (lane from the RAM name or by matching the old contents; IMEM MIFs stay 32-bit). | `scripts/test_tools.py` |
 
+## G. MRET executes one instruction too many (25 Dec 2026)
+
+| # | File(s) | Bug | Fix | Proof |
+|---|---|---|---|---|
+| G1 | `cpu_core_pipeline.v` (ID/EX register) | The bubble condition listed `trap_take` but not `mret_take`. When MRET was in EX, the instruction behind it, already in ID, moved into EX and **executed**. In every SDK program that word was the first instruction of `__nrv_dinit` (`lui t0, 0x20000`), so **each interrupt destroyed `t0`** in the interrupted code. Most C code survives because GCC rarely keeps `t0` live; code built with `-msave-restore` (libnrv) returned to a wrong address or gave wrong results. | `mret_take` added to the condition. `sdk/startup/crt0.S` also puts two NOPs behind MRET, so programs run correctly on bitstreams built before this fix. | `sdk/examples/irq_stress` without the NOPs (`-DNRV_NO_MRET_PAD`): old RTL 3 of 3 results wrong at every rate, then a restart; new RTL all right with 29 to 2,990 interrupts |
+
+Not affected: the LiteX/VexRiscv builds and the ASIC slice (no CPU). **Affected: every Quartus bitstream compiled before this
+fix, and any program with its own trap handler.**
+
 Not edited (engineer A's area), reported: `rtl/npu_v2/nrv_sram_bw.v` uses the same
 "wide array + byte-slice writes in a loop" style as the old `data_mem.v`, but as a simple
 dual-port RAM, which Quartus supports with byte enables; run 3 shows +6 M9K, so WMEM/XMEM

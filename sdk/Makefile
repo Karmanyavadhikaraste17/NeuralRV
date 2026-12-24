@@ -98,7 +98,7 @@ endif
 
 CFLAGS   += $(COMMON) $(SPECS) -std=gnu11
 CXXFLAGS += $(COMMON) $(SPECS) -std=gnu++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit
-ASFLAGS  += $(ARCH) -g $(DEFS) $(INCS)
+ASFLAGS  += $(ARCH) -g $(DEFS) $(INCS) $(filter -D%,$(APP_CFLAGS))
 LDFLAGS  += $(ARCH) $(SPECS) $(LIBFLAGS) -nostartfiles -T $(SDK)/ld/neuralrv.ld \
             -Wl,--gc-sections -Wl,--defsym=__nrv_stack_size=$(STACK) -Wl,--no-warn-rwx-segments
 
