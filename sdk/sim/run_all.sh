@@ -26,7 +26,7 @@ TESTS=(
  "hw_selftest||3000000|+uart_in=0123456789ABCDEF|HW SELFTEST PASSED"
  "pmu_wfi_selftest||3000000|+pmu_report|PMU WFI SELFTEST PASSED"
  "sensors_selftest||8000000||SENSORS SELFTEST PASSED"
- "nrv_sys_demo||5000000||NRV_SYS DEMO PASSED"
+ "nrv_hello||2000000||y\[0\] = -6111, y\[31\] = -252"
 )
 for t in "${TESTS[@]}"; do
   IFS='|' read -r label cflags cycles args pat <<< "$t"
@@ -103,13 +103,39 @@ if [ "${SKIP_NPU_V2:-0}" != 1 ]; then
     echo "PASS  $name (SoC built with NRV_NPU_V2)"
   else echo "FAIL  $name (see $LOG/$name.log)"; fail=$((fail+1)); fi
 
-  name=nrv_sys_demo
-  if make -s -C "$SDK" APP="examples/$name" BUILD_ROOT="$B" > "$LOG/$name-v2.build" 2>&1 && \
-     NRV_NPU_V2=1 bash "$HERE/run_example.sh" "$B/$name/$name.imem.hex" 5000000 > "$LOG/$name-v2.log" 2>&1 && \
-     grep -q "hw=NPU_V2_1" "$LOG/$name-v2.log" && \
-     grep -q "NRV_SYS DEMO PASSED" "$LOG/$name-v2.log"; then
-    echo "PASS  $name (SoC built with NRV_NPU_V2, runtime auto-discovery)"
-  else echo "FAIL  $name NRV_NPU_V2 (see $LOG/$name-v2.log)"; fail=$((fail+1)); fi
+  # libnrv: twelve jobs, C loops against library calls, on the array and on the chip without one
+  for v2 in 1 0; do
+    lname="nrv_cookbook-v2_$v2"
+    if NRV_NPU_V2=$v2 BUILD_ROOT="$B" bash "$HERE/run_cookbook.sh" > "$LOG/$lname.log" 2>&1; then
+      echo "PASS  nrv_cookbook ($([ $v2 = 1 ] && echo "with the array: results equal, never slower" || echo "without array: all jobs in plain C"))"
+      [ $v2 = 1 ] && grep "x  " "$LOG/$lname.log" | sed 's/^/      /'
+    else echo "FAIL  nrv_cookbook NRV_NPU_V2=$v2 (see $LOG/$lname.log)"; fail=$((fail+1)); fi
+  done
+
+  # nrvcc: the same plain C file, untouched and translated, must print the same checksums
+  name=nrv_pragma; ok=1
+  for cc in 0 1; do
+    make -s -C "$SDK" APP="examples/$name" NRVCC=$cc BUILD_ROOT="$B" > "$LOG/$name-$cc.build" 2>&1 && \
+      NRV_NPU_V2=1 bash "$HERE/run_example.sh" "$B/$name/$name.imem.hex" 9000000 > "$LOG/$name-$cc.log" 2>&1 && \
+      grep -q "NRV PRAGMA DONE" "$LOG/$name-$cc.log" || ok=0
+    grep -o "checksum *[0-9]*" "$LOG/$name-$cc.log" > "$LOG/$name-$cc.sums"
+  done
+  if [ $ok = 1 ] && [ -s "$LOG/$name-0.sums" ] && cmp -s "$LOG/$name-0.sums" "$LOG/$name-1.sums"; then
+    echo "PASS  $name (#pragma nrv loops, same results as plain C)"
+sed -n 's/^\[UART\] \(.*cycles\), .*/      plain C  \1/p' "$LOG/$name-0.log"
+    sed -n 's/^\[UART\] \(.*cycles\), .*/      nrvcc    \1/p' "$LOG/$name-1.log"
+  else echo "FAIL  $name (see $LOG/$name-*.log)"; fail=$((fail+1)); fi
+
+  # keyword spotting network through libnrv
+  name=kws_speech
+  if [ "${SIM:-$(command -v verilator >/dev/null 2>&1 && echo verilator || echo iverilog)}" = verilator ]; then
+    if make -s -C "$SDK" APP="examples/$name" USE_ARRAY=1 APP_CFLAGS="-DMAX_CLIPS=1" BUILD_ROOT="$B" > "$LOG/$name-array.build" 2>&1 && \
+       NRV_NPU_V2=1 bash "$HERE/run_example.sh" "$B/$name-array/$name.imem.hex" 40000000 +dmem="$B/$name-array/$name.dmem.hex" > "$LOG/$name-array.log" 2>&1 && \
+       grep -q "KWS PASSED" "$LOG/$name-array.log"; then
+      echo "PASS  $name USE_ARRAY=1 (bit-exact)"
+      grep -h "cycles/inference" "$LOG/$name-array.log" | sed 's/^\[UART\] /      /'
+    else echo "FAIL  $name USE_ARRAY=1 (see $LOG/$name-array.log)"; fail=$((fail+1)); fi
+  fi
 fi
 
 # bootloader v2: stream a random payload with flash_uart.py --emit, expect CRC 'O'

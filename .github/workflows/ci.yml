@@ -38,13 +38,12 @@ jobs:
       - name: Run regression
         run: ./run_all_tests.sh --quick
 
-      - name: Verify nrv_sys_demo on NPU v2.1 RTL and LiteX build
+      - name: libnrv on the RTL with the array (12 jobs, never slower than C) and LiteX build
         run: |
-          make -s -C sdk TARGET=litex BOARD=sim APP=examples/nrv_sys_demo
-          make -s -C sdk APP=examples/nrv_sys_demo
-          NRV_NPU_V2=1 bash sdk/sim/run_example.sh sdk/build/nrv_sys_demo/nrv_sys_demo.imem.hex 5000000 | tee build/test_all/nrv_sys_npu_v2.log
-          grep -q "hw=NPU_V2_1" build/test_all/nrv_sys_npu_v2.log
-          grep -q "NRV_SYS DEMO PASSED" build/test_all/nrv_sys_npu_v2.log
+          bash sdk/sim/run_cookbook.sh | tee build/test_all/nrv_cookbook.log
+          grep -q "COOKBOOK: ALL PARTS PASSED" build/test_all/nrv_cookbook.log
+          for p in 1 2 3 4 5; do make -s -C sdk TARGET=litex BOARD=sim APP=examples/nrv_cookbook APP_CFLAGS=-DPART=$p; done
+          make -s -C sdk TARGET=litex BOARD=sim APP=examples/nrv_pragma
 
       - name: Print failing logs
         if: failure()

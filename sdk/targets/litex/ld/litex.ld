@@ -16,8 +16,10 @@ SECTIONS
         __text_end = .;
     } > main_ram
     .rodata : ALIGN(8) {
+        PROVIDE_HIDDEN(__nrv_rodata_start = .);  /* C `const` data: libnrv may keep it loaded in the array */
         *(.rodata .rodata.* .gnu.linkonce.r.*)
         *(.srodata .srodata.*)
+        PROVIDE_HIDDEN(__nrv_rodata_end = .);
         . = ALIGN(8);
     } > main_ram
     .init_array : ALIGN(4) {

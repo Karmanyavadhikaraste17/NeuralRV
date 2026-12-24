@@ -6,6 +6,8 @@
 | [PROJECT_STATUS.md](PROJECT_STATUS.md) | What exists, what is verified, what is only estimated, and the dated plan |
 | [FEATURE_STATUS.md](FEATURE_STATUS.md) | Block-by-block status with evidence |
 | [TESTING.md](TESTING.md) | How to run every test, expected results and tool versions |
+| [PROJECT_MODULES.md](PROJECT_MODULES.md) | The project as eight linked modules, with a reading order |
+| [../sw/nrv/README.md](../sw/nrv/README.md) | How to use the array from plain C |
 
 ## Architecture and interfaces
 | Document | Contents |
@@ -31,6 +33,7 @@
 |---|---|
 | [research/research-gaps-verified.md](research/research-gaps-verified.md) | Verified literature review of the eight candidate research gaps |
 | [research/research-gaps-first-survey.md](research/research-gaps-first-survey.md) | First survey (superseded by the verified review) |
+| [research/libnrv-related-work.md](research/libnrv-related-work.md) | Related work for the C library and loop translator, and what may be claimed |
 | [../papers/](../papers/) | Paper drafts P1-P3 and the thesis outline |
 
 ## History

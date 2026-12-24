@@ -17,6 +17,8 @@
 #   7 sync      generated files up to date (register headers, NPU v2 header copy, Arduino SDK copy)
 #   8 tools     scripts/test_tools.py: elf2hex DMEM lanes, flash_jtag byte-lane MIF update,
 #               tools/energy ina226_logger + estimate.py on stored simulation logs
+#   9 libnrv    sw/nrv/tests/run_tests.py     python3 + host gcc or clang
+#               (on the RTL, with cycle counts: part of suite 2)
 # Logs: build/test_all/<suite>.log. Exit status = number of failing suites.
 # Works from any directory (paths are relative to this script). Linux / WSL / Git-Bash.
 # =============================================================================
@@ -131,6 +133,9 @@ for f in "$ROOT"/sdk/include/*.h "$ROOT"/sdk/drivers/*.c; do
   g="$ROOT/arduino/hardware/neuralrv/rv32/cores/neuralrv/sdk/$(basename "$(dirname "$f")")/$(basename "$f")"
   cmp -s "$f" "$g" || { r=FAIL; msg="$msg arduino-copy-stale(run: python arduino/sync_sdk.py)"; break; }
 done
+for f in nrv.h nrv_core.h nrv.c nrv_core.c nrv_hw.c; do
+  cmp -s "$ROOT/sw/nrv/$f" "$ROOT/arduino/hardware/neuralrv/rv32/libraries/NRV/src/$f" || { r=FAIL; msg="$msg arduino-NRV-library-stale(run: python arduino/sync_sdk.py)"; break; }
+done
 add sync $r "${msg:- register map, NPU v2 header copy, Arduino SDK copy up to date}" $(( $(date +%s) - t0 ))
 
 # ---------------------------------------------------------------- 8 host tools
@@ -138,12 +143,10 @@ run tools "$LOG/tools.log" "$PY" scripts/test_tools.py
 [ $RC -eq 0 ] && r=PASS || r=FAIL
 add tools $r "$(grep -c '^PASS' "$LOG/tools.log") checks (DMEM lanes, MIF updater, energy tools)" "$DT"
 
-# ---------------------------------------------------------------- 9 nrv_sys C library
-if command -v gcc >/dev/null 2>&1 || command -v clang >/dev/null 2>&1; then
-  run nrv_sys "$LOG/nrv_sys.log" "$PY" sw/nrv_sys/tests/test_nrv_sys.py
-  [ $RC -eq 0 ] && grep -q "ALL NRV_SYS HOST TESTS PASSED" "$LOG/nrv_sys.log" && r=PASS || r=FAIL
-  add nrv_sys $r "4 hardware profiles (strict bounds, tiling, GEMM/FIR/Conv2D/NN)" "$DT"
-else add nrv_sys SKIP "no host C compiler (gcc/clang) found" 0; fi
+# ---------------------------------------------------------------- 9 libnrv (C library) + nrvcc on the host
+run libnrv "$LOG/libnrv.log" "$PY" sw/nrv/tests/run_tests.py
+[ $RC -eq 0 ] && r=PASS || r=FAIL
+add libnrv $r "$(grep -c '^PASS' "$LOG/libnrv.log") groups: random nests on 9 hardware models, C and C++ API, nrvcc" "$DT"
 
 # ---------------------------------------------------------------- optional long ML run
 if [ $LONG -eq 1 ] && riscv_gcc >/dev/null; then

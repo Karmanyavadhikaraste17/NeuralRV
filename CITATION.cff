@@ -6,8 +6,8 @@ authors:
   - family-names: Sharma
     given-names: Manav
     affiliation: "Vellore Institute of Technology (VIT), Vellore, India"
-version: 0.4.0
-date-released: 2026-12-20
+version: 0.5.0
+date-released: 2026-12-25
 license: Apache-2.0
 repository-code: "https://github.com/Karmanyavadhikaraste17/NeuralRV"
 keywords:

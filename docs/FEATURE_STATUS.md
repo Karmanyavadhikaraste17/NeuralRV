@@ -18,7 +18,8 @@ not a result.
 | Dual core | Two harts instantiated; **no coherence**, hart 1 must be parked via `mhartid` (added Dec 2026) | [`MEMORY_MAP.md`](MEMORY_MAP.md) §2 |
 | L1 I/D caches (2-way, write-through D) | Work in simulation; I-cache refill bug fixed; **tag/data arrays now block-RAM inferable** (SoC flip-flops 24.8k -> 5.4k in Yosys, 19 Dec 2026) | `docs/RTL_FIXES.md` E6 |
 | Interrupts / traps | **Precise** interrupts (fixed 19 Dec 2026), illegal-instruction trap, NPU + DMA done interrupts via a small interrupt block at 0x8000_2100 | `sdk/examples/hw_selftest`, `timer_interrupt` |
-| C SDK + Arduino core | Works in full-SoC simulation: 16 examples incl. interrupts, NPU, DMA, trained models; Arduino `Blink`/`SerialEcho` build and run | `sdk/sim/run_all.sh`, [`TESTING.md`](TESTING.md) |
+| C SDK + Arduino core | Works in full-SoC simulation: 19 examples incl. interrupts, NPU, DMA, trained models; Arduino `Blink`/`SerialEcho` and the NRV library sketches build and run |
+| libnrv + nrvcc (array from plain C) | Works on the full-SoC RTL (4x4 and 8x8 array) and on LiteX/VexRiscv: 13 jobs bit-exact, 1.2x to 8.4x over `-O2` loops, declines when C is faster | [`../sw/nrv/README.md`](../sw/nrv/README.md), `sw/nrv/tests/run_tests.py`, `sdk/sim/run_cookbook.sh` | `sdk/sim/run_all.sh`, [`TESTING.md`](TESTING.md) |
 | End-to-end ML on the SoC | DHT anomaly MLP bit-exact vs golden model: **10.4 k cycles/inference CPU, 30.9 k on the legacy NPU**; bearing-fault CNN with early exit: **5.6 M cycles exited / 15.3 M full (CPU)** | [`TESTING.md`](TESTING.md) |
 | NPU v2 (adaptive VMM) | Verified stand-alone (25/25) and **in the full SoC** (`NRV_NPU_V2`): W4A8 exit layer + automatic W8A8 escalation under an energy budget, decisions bit-exact | `sdk/examples/vmm_adaptive_demo` |
 | NPU | **4x4 INT8 weight-stationary array, 4 MAC/cycle** (row-parallel, column-serial), bias + ReLU. Not 16x16. Control logic rewritten; 200 random GEMVs bit-exact | `sim/tb_axi4_npu_double_buffer.v` |
@@ -60,4 +61,4 @@ not a result.
 ### Software (`sw/`, `neuralrv_compiler.py`)
 * `nrvc` ONNX -> INT8/INT4/bit-plane compiler with a bit-exact NumPy golden model ([`../compiler/README.md`](../compiler/README.md)).
 * `nrv_nn` INT8 kernel library with CPU, legacy-NPU, NPU v2 (bus) and CFU backends.
-* C SDK with drivers, startup, printf and 16 examples ([`../sdk/README.md`](../sdk/README.md)); Arduino core on top.
+* C SDK with drivers, startup, printf and 19 examples ([`../sdk/README.md`](../sdk/README.md)); Arduino core on top.

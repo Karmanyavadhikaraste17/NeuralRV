@@ -8,13 +8,15 @@
  * official 5 688-clip test set.
  *
  *   make APP=examples/kws_speech             CPU kernels (sw/nrv_nn)
- *   make APP=examples/kws_speech USE_NPU=1   matmuls on the 4x4 NPU
+ *   make APP=examples/kws_speech USE_ARRAY=1 matrix products through libnrv (sw/nrv): on the
+ *                                            systolic array if the chip has one (NRV_NPU_V2)
+ *   make APP=examples/kws_speech USE_NPU=1   matmuls on the legacy 4x4 NPU
  *
  * Each stored clip (golden.h, real MFCC features) is classified and every logit is
  * checked against the nrvc numpy golden model. Last line: "KWS PASSED" / "KWS FAILED".
  */
-#include <stdio.h>
 #include <neuralrv.h>
+#include <nrv_print.h>
 #include "dscnn32_w4.h"
 #include "golden.h"
 
@@ -32,10 +34,12 @@ static uint32_t rdcycle(void)
 
 int main(void)
 {
-#ifdef NRV_USE_NPU
-    printf("kws_speech (DS-CNN-32 W4A8) on NPU (4x4) + CPU\n");
+#if defined(NRV_USE_NPU)
+    nrv_print("kws_speech (DS-CNN-32 W4A8) on NPU (4x4) + CPU\n");
+#elif defined(NRV_USE_ARRAY)
+    nrv_print("kws_speech (DS-CNN-32 W4A8) through libnrv\n");
 #else
-    printf("kws_speech (DS-CNN-32 W4A8) on CPU\n");
+    nrv_print("kws_speech (DS-CNN-32 W4A8) on CPU\n");
 #endif
     int bad = 0, correct = 0;
     uint32_t sum = 0;
@@ -50,12 +54,15 @@ int main(void)
         bad += !ok;
         correct += cls == golden_ref[i].label;
         sum += cyc;
-        printf("clip%d: said \"%s\" -> heard \"%s\"  cycles=%lu  %s\n", i,
-               kws_class_name[(int)golden_ref[i].label], kws_class_name[cls],
-               (unsigned long)cyc, ok ? "bit-exact" : "MISMATCH");
+        nrv_print("clip"); nrv_print_u32((uint32_t)i, 1);
+        nrv_print(": said \""); nrv_print(kws_class_name[(int)golden_ref[i].label]);
+        nrv_print("\" -> heard \""); nrv_print(kws_class_name[cls]);
+        nrv_print("\"  cycles="); nrv_print_u32(cyc, 1);
+        nrv_print(ok ? "  bit-exact\n" : "  MISMATCH\n");
     }
-    printf("avg cycles/inference: %lu, %d of %d clips recognised\n",
-           (unsigned long)(sum / NCLIP), correct, NCLIP);
-    printf(bad ? "KWS FAILED\n" : "KWS PASSED\n");
+    nrv_print("avg cycles/inference: "); nrv_print_u32(sum / NCLIP, 1);
+    nrv_print(", "); nrv_print_u32((uint32_t)correct, 1); nrv_print(" of "); nrv_print_u32(NCLIP, 1);
+    nrv_print(" clips recognised\n");
+    nrv_print(bad ? "KWS FAILED\n" : "KWS PASSED\n");
     return bad;
 }

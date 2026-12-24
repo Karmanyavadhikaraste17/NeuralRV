@@ -2,8 +2,8 @@
 
 # NeuralRV
 
-**An open RISC-V edge-AI system-on-chip with a confidence- and energy-adaptive neural accelerator,
-from Verilog to C SDK to a Tiny Tapeout ASIC slice.**
+**An open RISC-V edge-AI system-on-chip: plain C loops run on a small systolic array,
+and a confidence- and energy-adaptive neural accelerator goes from Verilog to a Tiny Tapeout ASIC slice.**
 
 [![CI](https://github.com/Karmanyavadhikaraste17/NeuralRV/actions/workflows/ci.yml/badge.svg)](https://github.com/Karmanyavadhikaraste17/NeuralRV/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -24,7 +24,24 @@ NeuralRV is a complete hardware/software stack for always-on machine learning on
 devices. You write plain C, as on an Arduino or ESP32, and the same program drives GPIO, UART,
 sensors and a neural accelerator on the FPGA, in simulation or on a LiteX/VexRiscv SoC.
 
-The research contribution is the **NPU v2.1 adaptive vector-matrix unit**. Every layer first
+**You do not need to know the hardware to use it.** Put `#pragma nrv` in front of an ordinary loop, or call
+`nrv_matvec(y, A, x, 32, 64)`; the library plans the work for the array and stays in plain C when that is faster
+([`sw/nrv/README.md`](sw/nrv/README.md)):
+
+```c
+#pragma nrv
+for (int n = 0; n < 512; n++) {
+    int acc = 0;
+    for (int t = 0; t < 64; t++)
+        acc += h[t] * x[n + 63 - t];
+    y[n] = acc;
+}
+```
+
+The project consists of eight modules with small interfaces that can be read, tested and shown one by one:
+[`docs/PROJECT_MODULES.md`](docs/PROJECT_MODULES.md).
+
+The hardware research contribution is the **NPU v2.1 adaptive vector-matrix unit**. Every layer first
 runs a cheap 4-bit pass. A hardware confidence unit then decides whether to stop, to escalate to
 full 8-bit precision, or to skip work, based on the top-1/top-2 margin and the current
 energy level. Escalation reuses the cheap pass's partial sums (bit-plane weights,
@@ -51,7 +68,8 @@ flowchart LR
 |---|---|
 | **CPU and SoC** | Own 5-stage RV32IM_Zicsr pipeline (two harts), block-RAM L1 caches, AXI4 crossbar, DMA, interrupts, WFI and a power-management unit |
 | **Accelerators** | Legacy 4x4 INT8 weight-stationary array; NPU v2.1 adaptive VMM with zero-skip, TFLite-exact requantiser and hardware early-exit / escalation |
-| **Software** | `nrvc` ONNX compiler with a bit-exact NumPy golden model, `nrv_nn` kernel library, C SDK with 16 examples, Arduino board package |
+| **C on the array** | `libnrv` (matrix, filter, image, CNN, statistics functions) and `nrvcc`, which translates marked C loops; same source on 4x4, 8x8, 16x16 arrays, on LiteX and on a PC |
+| **Software** | `nrvc` ONNX compiler with a bit-exact NumPy golden model, `nrv_nn` kernel library, C SDK with 19 examples, Arduino board package |
 | **Platforms** | Terasic DE2-115 (Quartus), Verilator/Icarus simulation, LiteX + VexRiscv (DE2-115, Arty A7, simulation) |
 | **Silicon** | SKY130 Tiny Tapeout submission (8x2 tiles) of the adaptive VMM slice |
 | **Models** | Speech Commands keyword spotting (DS-CNN), CWRU bearing-fault detection (1-D CNN), DHT11 anomaly MLP |
@@ -62,6 +80,18 @@ All numbers below come from files in this repository. **Energy figures are estim
 post-layout SKY130 per-MAC energy or Quartus PowerPlay (vectorless); board and silicon
 measurements are still to come (see [Project status](#project-status)).
 
+### Plain C on the 4x4 array (cycles on the RTL, results bit-exact)
+
+| Job | C loops (-O2) | With libnrv | Gain |
+|---|---:|---:|---:|
+| FIR filter, 64 taps, 512 samples | 365,773 | 44,232 | **8.3x** |
+| CNN layer, 16 filters 3x3x8 | 960,478 | 120,321 | **8.0x** |
+| Covariance, 64 samples x 16 | 380,684 | 89,914 | 4.2x |
+| Matrix product, 16x32 by 32x16 | 105,384 | 33,300 | 3.2x |
+| Neural layer, 32 x 64, every weight used once | 24,347 | 18,211 | 1.3x |
+
+All thirteen jobs, first-call costs, the LiteX numbers and the cases where C wins: [`sw/nrv/README.md`](sw/nrv/README.md).
+
 ### Keyword spotting on Google Speech Commands v0.02 (12 classes, 5,688 official test clips)
 
 | Model | Weights | MACs | Float | INT8 (bit-exact) | Static W4A8 | Adaptive cascade (threshold 24) |
@@ -71,7 +101,7 @@ measurements are still to come (see [Project status](#project-status)).
 
 The cascade recovers the 4-bit accuracy loss while escalating fewer than one clip in six.
 The trained DS-CNN-32 runs on the RISC-V RTL in simulation with every logit bit-exact
-(26.8 M cycles per clip on the CPU). Details: [`models/kws_dscnn/RESULTS.md`](models/kws_dscnn/RESULTS.md).
+(14.6 M cycles per clip in C, 8.1 M with the array through libnrv, 0.33 s at 25 MHz). Details: [`models/kws_dscnn/RESULTS.md`](models/kws_dscnn/RESULTS.md).
 
 ### FPGA implementation (Quartus Prime 24.1, Cyclone IV E EP4CE115)
 
@@ -131,8 +161,8 @@ make -C sdk APP=examples/blink sim           # run on the RTL in simulation
 make -C sdk APP=examples/blink flash-jtag    # run on the DE2-115
 ```
 
-Sixteen examples cover GPIO, UART, interrupts, DMA, both NPUs, sensors over I2C, low-power
-sleep and complete neural networks: [`sdk/README.md`](sdk/README.md).
+Nineteen examples cover GPIO, UART, interrupts, DMA, both NPUs, plain C on the array (`nrv_hello`, `nrv_pragma`,
+`nrv_cookbook`), sensors over I2C, low-power sleep and complete neural networks: [`sdk/README.md`](sdk/README.md).
 
 ### 3. Compile your own model
 
@@ -158,7 +188,8 @@ Open `synth/NeuralRV_DE2_115.qpf` in Quartus Prime Lite 24.1 and follow
 | [`sdk/`](sdk/README.md) | C SDK: startup, drivers, linker script, examples, simulation runner |
 | [`arduino/`](arduino/README.md) | Arduino IDE / `arduino-cli` board package |
 | [`compiler/`](compiler/README.md) | `nrvc` ONNX → C compiler and golden model |
-| [`sw/`](sw/) | `nrv_nn` kernel library and hardware backends |
+| [`sw/nrv/`](sw/nrv/README.md) | `libnrv` and `nrvcc`: the systolic array from plain C |
+| [`sw/nrv_nn/`](sw/nrv_nn/) | Integer neural-network kernels called by compiled models |
 | [`models/`](models/) | Training scripts, pretrained models and results (KWS, CWRU, DHT11) |
 | [`litex/`](litex/README.md) | LiteX/VexRiscv platform and coupling study |
 | [`asic/`](asic/README.md) | SKY130 flow, results and the Tiny Tapeout submission |

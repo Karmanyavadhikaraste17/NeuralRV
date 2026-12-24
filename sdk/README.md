@@ -131,13 +131,20 @@ peripheral views) and `docs/REGISTERS.md`.
 | `npu_matvec_selftest` | NPU 4x4 tiles and matvec vs CPU, DMA memcpy | |
 | `dht_anomaly` | DHT11 -> nrvc-compiled INT8 MLP (`sw/compiled_model.c` + `sw/nrv_nn`) -> LEDs/7-seg alert; boots with a bit-exact check against the numpy golden model. `USE_NPU=1` runs the FC layers on the NPU | 11580 (CPU) / 12132 (NPU), picolibc |
 | `vibration_ee` | bearing-fault 1-D CNN with early exit (`models/vibration`), bit-exact vs golden, cycles adaptive vs full. Needs `DINIT=0` (+`+dmem=` in simulation): 13 KB of constants | 7104 + 13332 B DMEM image |
-| `kws_speech` | **real Google Speech Commands** keyword spotter: DS-CNN-32 W4A8 trained on 81 k clips (`models/kws_dscnn/pretrained`), every logit bit-exact vs golden; 26.8 M cycles per clip on the CPU (1.07 s at 25 MHz). `DINIT=0` (+`+dmem=`) | 7120 + 9016 B DMEM image |
+| `kws_speech` | **real Google Speech Commands** keyword spotter: DS-CNN-32 W4A8 trained on 81 k clips (`models/kws_dscnn/pretrained`), every logit bit-exact vs golden; 14.6 M cycles per clip on the CPU (0.58 s at 25 MHz); `USE_ARRAY=1` on a chip with the array: **8.1 M** (0.33 s). `DINIT=0` (+`+dmem=`) | 7120 + 9016 B DMEM image |
+| `nrv_hello` | **start here for the array**: `nrv_matvec` in 20 lines, nothing about hardware ([`../sw/nrv`](../sw/nrv/README.md)) | about 24500 |
+| `nrv_pragma` | the same C file with and without `nrvcc`: `#pragma nrv` loops run on the array, same checksums | 26800 (no printf) |
+| `nrv_cookbook` | 13 jobs as loops and as library calls, cycles of both; `sdk/sim/run_cookbook.sh` runs all five parts | up to 31500 (no printf) |
 | `hw_selftest` | byte/half MMIO stores, illegal-instruction trap, NPU/DMA interrupts, UART W1C | 7108 |
 | `vmm_adaptive_demo` | NPU v2: W4A8 exit layer -> hardware confidence -> W8A8 escalation under a budget, counters; **part 2 (v2.1):** 10-class bit-plane exit layer, hardware DECISION EXIT / ESCALATE (lo-plane partial-sum reuse) / ACCEPT_CHEAP / SKIP from ENERGY_LEVEL / MIN_LEVEL / SKIP_LEVEL, all bit-exact (SoC built with `NRV_NPU_V2`) | |
 | `pmu_wfi_selftest` | WFI sleep + precise wake-up (mepc = wfi+4), MIE=0 wake, NPU-done wake, PMU counters, block clock gates + auto-wake, CPU1 halt, energy policy, duty cycle | 13892 |
 | `sensors_selftest` | soft I2C + INA226 (calibration, sleep vs busy current) + ADXL345 + soft-SPI loopback (simulation models in `sim/models/`) | 14160 |
 | `power_monitor` | INA226 sampling in a timer ISR, idle (WFI) / workload phases, CSV for `tools/energy/ina226_logger.py` | |
 | `always_on_vibration` | **flagship**: timer + WFI sampling of an ADXL345 -> CWRU bearing-fault CNN (`models/vibration/build_cwru`), alarm GPIO, per-window active/sleep cycles and duty; `CASCADE=1` bit-plane cascade driven by PMU.ENERGY_LEVEL; `CASCADE=1 VMM=1` bit-plane matvecs on the NPU v2.1. `DINIT=0` (DMEM preloaded) | 14784 (w4) / 16508 (cascade) / 18176 (+VMM) code |
+
+**Array from plain C.** `include $(SDK)/../sw/nrv/nrv.mk` in the `app.mk` of an application adds `libnrv` and passes the
+application's C files through `nrvcc`, which looks for `#pragma nrv`. Build the simulated chip with the array by setting
+`NRV_NPU_V2=1` in the environment. Changed compiler flags (for example another `APP_CFLAGS=-DPART=2`) now trigger a rebuild.
 
 Applications that need extra sources (a compiled model, `sw/nrv_nn`) put an
 `app.mk` next to `main.c` adding `EXTRA_SRCS`, `APP_INCS`, `APP_DEFS`
@@ -254,7 +261,7 @@ sdk/
   soc/          neuralrv.json (register map source), gen_regs.py, neuralrv.svd
   docs/         REGISTERS.md (generated)
   tools/        nrv_image.py (dinit, hex/mif/bin, size), nrv_link.py, flash_jtag.py
-  examples/     16 examples (app.mk for extra sources)
+  examples/     19 examples (app.mk for extra sources)
   sim/          tb_sdk.v, run_example.sh, run_all.sh, rtl_patches/ (history only)
 ../tools/flash_uart.py     UART loader (protocol v2 + v1)
 ../sw/                     legacy tree, now built through the SDK (make -C sw)

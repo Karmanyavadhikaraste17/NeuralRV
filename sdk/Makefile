@@ -19,6 +19,8 @@
 #   STACK=0x1000                 stack size in bytes
 #   APP_CFLAGS=-DFOO=1           extra compiler flags (e.g. shorter delays for simulation)
 #   WERROR=1                     treat warnings as errors
+#   NRVCC=1                      pass the app's C files through sw/nrv/nrvcc.py: loops marked with
+#                                `#pragma nrv` use the systolic array (NRVCC_FLAGS=--auto: all loops)
 # =============================================================================
 
 SDK      := $(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))
@@ -123,11 +125,24 @@ all: check-app $(OUT).imem.hex
 check-app:
 	@test -n "$(strip $(APP_SRCS))" || { echo "No sources in $(APP_DIR)"; exit 1; }
 
+# rebuild when the compiler flags change (e.g. another APP_CFLAGS=-DPART=2)
+FLAGS_FILE := $(BUILD)/obj/flags.txt
+FLAGS_NOW   = $(CC) $(CFLAGS) $(CXXFLAGS) $(NRVCC) $(NRVCC_FLAGS)
+.PHONY: FORCE
+FORCE:
+$(FLAGS_FILE): FORCE | $(BUILD)/obj
+	@echo '$(subst ','\'',$(FLAGS_NOW))' > $@.new; if cmp -s $@.new $@; then rm -f $@.new; else mv -f $@.new $@; fi
+
+# C files of the application itself go through nrvcc if NRVCC=1
+NRVCC_PY  := $(SDK)/../sw/nrv/nrvcc.py
+nrvcc_src  = $(if $(and $(filter 1,$(NRVCC)),$(filter $(APP_DIR)/%.c,$(1))),$(BUILD)/gen/$(notdir $(1)),$(1))
+
 define compile_rule
-$(call obj_of,$(1)): $(1) $(wildcard $(SDK)/include/*.h) | $(BUILD)/obj
+$(call obj_of,$(1)): $(1) $(wildcard $(SDK)/include/*.h) $(FLAGS_FILE) $(if $(filter 1,$(NRVCC)),$(NRVCC_PY)) | $(BUILD)/obj
 	@echo "  CC    $$(notdir $(1))"
 	@mkdir -p "$$(dir $$@)"
-	@$$(if $$(filter %.cpp,$(1)),$$(CXX) $$(CXXFLAGS),$$(if $$(filter %.S,$(1)),$$(CC) $$(ASFLAGS),$$(CC) $$(CFLAGS))) -c "$(1)" -o "$$@"
+	$(if $(filter-out $(1),$(call nrvcc_src,$(1))),@$(PYTHON) "$(NRVCC_PY)" "$(1)" -o "$(call nrvcc_src,$(1))" $(NRVCC_FLAGS))
+	@$$(if $$(filter %.cpp,$(1)),$$(CXX) $$(CXXFLAGS),$$(if $$(filter %.S,$(1)),$$(CC) $$(ASFLAGS),$$(CC) $$(CFLAGS))) -c "$(call nrvcc_src,$(1))" -o "$$@"
 endef
 $(foreach s,$(SDK_SRCS) $(APP_SRCS),$(eval $(call compile_rule,$(s))))
 

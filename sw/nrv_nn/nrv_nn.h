@@ -31,17 +31,15 @@ extern "C" {
 /* ------------------------------------------------------------------ */
 static inline int32_t nrv_srdhm(int32_t a, int32_t b)
 {
-    if (a == INT32_MIN && b == INT32_MIN) return INT32_MAX;
-    int64_t ab = (int64_t)a * (int64_t)b;
-    int64_t nudge = ab >= 0 ? (1LL << 30) : (1LL - (1LL << 30));
-    int64_t v = ab + nudge;
-    /* == v / 2^31 with C truncation, written with shifts so rv32 needs no __divdi3 */
-    return (int32_t)(v >= 0 ? (v >> 31) : -((-v) >> 31));
+    if (b == INT32_MIN && a == b) return INT32_MAX;
+    /* gemmlowp adds +-2^30 and truncates towards zero; that equals floor((a*b + 2^30) / 2^31) for either
+     * sign, which is five instructions on rv32 */
+    return (int32_t)(((int64_t)a * b + (1 << 30)) >> 31);
 }
 
 static inline int32_t nrv_rdbpot(int32_t x, int e)
 {
-    const int32_t mask = (int32_t)((1LL << e) - 1);
+    const int32_t mask = (int32_t)((1u << e) - 1u);
     const int32_t rem = x & mask;
     const int32_t thr = (mask >> 1) + (x < 0 ? 1 : 0);
     return (x >> e) + (rem > thr ? 1 : 0);
@@ -119,6 +117,12 @@ typedef struct {
 void nrv_backend_matvec_s8(const int8_t *W, const int8_t *x, int32_t *acc, int rows, int cols);
 void nrv_backend_matvec_bp(const uint8_t *Whi_packed, const uint8_t *Wlo_packed, const int8_t *x,
                            int32_t *acc_hi, int32_t *acc_lo, int rows, int cols, int do_lo);
+
+/* Optional: `*pixels` neighbouring output pixels of one row at once, all windows completely inside the
+ * input; x points at the first window. A backend that wants the job computes the raw sums of the first n
+ * pixels (n >= 1, its choice), sets *pixels = n and returns them as acc[pixel][out_c] in its own
+ * buffer. The weak default returns NULL: pixels are then done one by one through the hooks above. */
+const int32_t *nrv_backend_conv(const int8_t *x, const nrv_conv_geo_t *g, const void *W, int wbits, int *pixels);
 
 /* Rows handed to one hook call (even; bounds the int32 stack buffers). */
 #ifndef NRV_ROW_CHUNK

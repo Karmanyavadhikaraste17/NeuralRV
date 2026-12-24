@@ -36,10 +36,12 @@ the nrvc golden model on every clip.
 
 | backend | cycles / inference | time at 25 MHz | note |
 |---|---:|---:|---|
-| CPU only (`sw/nrv_nn`) | 26.85 M | 1.07 s | 4/4 clips bit-exact |
+| CPU only, v0.4 kernels | 26.85 M | 1.07 s | 4/4 clips bit-exact |
+| CPU only, v0.5 kernels (`sw/nrv_nn`, 25 Dec) | 14.6 M | 0.58 s | bit-exact |
+| **NPU v2.1 array through libnrv** (`USE_ARRAY=1`, 25 Dec) | **8.1 M** | **0.33 s** | 4/4 clips bit-exact |
 | legacy 4x4 NPU over MMIO (`USE_NPU=1`) | 81.07 M | 3.24 s | bit-exact, **3x slower** than the CPU |
 
-The legacy NPU loses on this model because every 4x4 tile of the pointwise convolutions is
+(The legacy NPU row was measured with the v0.4 kernels.) The legacy NPU loses on this model because every 4x4 tile of the pointwise convolutions is
 loaded and read back over MMIO; the same effect shows in the 16x16 GEMV test (0.73x). This is
 the motivation for the NPU v2.1 and the LiteX CFU (tight) and DMA (loose) couplings in
 `litex/RESULTS_v2.md`. Clips stored with the model (`pretrained/*_testvec64.npz`) are all class

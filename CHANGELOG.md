@@ -3,6 +3,33 @@
 All notable changes to NeuralRV. Dates are in 2026. Version numbers follow the
 integration bundles (v1 to v4) used during development.
 
+## [0.5.0] - 25 Dec - the array from plain C
+
+### Added
+* **`sw/nrv` (libnrv)**: matrix, filter, correlation, image, CNN, transform, statistics, search, Q15 and float functions
+  on ordinary C arrays. One planner for all of them: operand roles, sliding windows as shifted filter copies, cutting to the
+  local memories, CPU copy or DMA, 16-bit splitting, and plain C when that is predicted faster. Array size and memories are
+  read from the hardware (4x4, 8x8, 16x16).
+* **`nrvcc`**: translates C loops marked with `#pragma nrv` (or all suitable loops with `--auto`) and says why a loop is
+  not suitable. The original loop stays as fallback. SDK option `NRVCC=1`.
+* Examples `nrv_hello`, `nrv_pragma`, `nrv_cookbook`; Arduino library *NRV*; LiteX/VexRiscv back-end including the custom
+  instruction; `kws_speech USE_ARRAY=1`.
+* `sdk/include/nrv_print.h` (text and numbers without printf), `docs/PROJECT_MODULES.md`,
+  `docs/research/libnrv-related-work.md`, `sw/nrv/PORTING.md`.
+* Tests: random nests on nine modelled chips with memory checking, C and C++ API, translated against original loops,
+  21 loops that must be refused; on the RTL a gate that fails if the array was used and lost against C.
+
+### Changed
+* `sw/nrv_nn`: depthwise convolution and requantisation rewritten (still bit-exact). DS-CNN-32 keyword spotting: 25.4 M to
+  14.6 M cycles per clip in C, 8.1 M with the array. New optional hook `nrv_backend_conv` for several pixels at once.
+* The LiteX coupling study in `litex/RESULTS_v2.md` was measured with the slower v0.4 kernels; see the note there.
+* SDK Makefile rebuilds when compiler flags change.
+
+### Removed
+* `sw/nrv_sys` and `nrv_sys_demo` (added after v0.4.0). Measured on the RTL they were slower than plain C for single matrix x
+  vector products (12 x 300: 262,289 against 47,905 cycles) and gave wrong results on 8x8 and 16x16 arrays. libnrv
+  covers the same functions; the mapping of names is in `sw/nrv/README.md`.
+
 ## [0.4.0] - 20 Dec - real data and release polish
 
 ### Added

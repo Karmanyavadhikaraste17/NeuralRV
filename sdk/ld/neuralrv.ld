@@ -46,9 +46,11 @@ SECTIONS
     /* ---- initialised DMEM image (written by __nrv_dinit) ---- */
     .dmem_init : ALIGN(8) {
         __dinit_start = .;
+        PROVIDE_HIDDEN(__nrv_rodata_start = .);  /* C `const` data: libnrv may keep it loaded in the array */
         *(.srodata.cst16) *(.srodata.cst8) *(.srodata.cst4) *(.srodata.cst2)
         *(.srodata .srodata.*)
         *(.rodata .rodata.* .gnu.linkonce.r.*)
+        PROVIDE_HIDDEN(__nrv_rodata_end = .);
         . = ALIGN(4);
         PROVIDE_HIDDEN(__preinit_array_start = .);
         KEEP(*(.preinit_array))

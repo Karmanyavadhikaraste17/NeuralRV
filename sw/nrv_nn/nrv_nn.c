@@ -8,6 +8,12 @@
 #else
 #define NRV_WEAK
 #endif
+/* the innermost loops: worth -O2 in a program compiled for size */
+#if defined(__GNUC__) && !defined(__clang__)
+#define NRV_FAST static __attribute__((noinline, optimize("O2")))
+#else
+#define NRV_FAST static
+#endif
 
 static inline int32_t nrv_nib_lo(uint8_t b) { return (int32_t)((int8_t)(uint8_t)(b << 4) >> 4); }
 static inline int32_t nrv_nib_hi(uint8_t b) { return (int32_t)((int8_t)b >> 4); }
@@ -48,12 +54,27 @@ NRV_WEAK void nrv_backend_matvec_bp(const uint8_t *Whi_packed, const uint8_t *Wl
     if (do_lo) nrv_matvec_packed(Wlo_packed, x, acc_lo, rows, cols);
 }
 
+NRV_WEAK const int32_t *nrv_backend_conv(const int8_t *x, const nrv_conv_geo_t *g, const void *W, int wbits, int *pixels)
+{
+    (void)x; (void)g; (void)W; (void)wbits; (void)pixels;
+    return (const int32_t *)0;
+}
+
 /* ------------------------------------------------------------------ */
 /* FC: y = requant(W x + bias_folded), rows in chunks through the hooks */
 /* ------------------------------------------------------------------ */
 #if (NRV_ROW_CHUNK % 2) != 0
 #error "NRV_ROW_CHUNK must be even (packed int4 / bit-plane row pairs)"
 #endif
+
+NRV_FAST void nrv_requant_row(const int32_t *acc, const int32_t *bias, int O, const nrv_qp_t *qp, int8_t *y)
+{
+    const int32_t zp = qp->out_zp, lo = qp->act_min, hi = qp->act_max;
+    const int32_t *M0 = qp->M0;
+    const int8_t *sh = qp->shift;
+    for (int o = 0; o < O; o++)
+        y[o] = nrv_requant(acc[o] + bias[o], M0[o], sh[o], zp, lo, hi);
+}
 
 static void nrv_matvec_any(const int8_t *x, int K, const void *W, int wbits, int r0, int n, int32_t *acc)
 {
@@ -71,11 +92,8 @@ void nrv_fc_s8(const int8_t *x, int K, const void *W, int wbits, const int32_t *
     for (int r0 = 0; r0 < O; r0 += NRV_ROW_CHUNK) {
         int n = O - r0 < NRV_ROW_CHUNK ? O - r0 : NRV_ROW_CHUNK;
         nrv_matvec_any(x, K, W, wbits, r0, n, acc);
-        for (int r = 0; r < n; r++) {
-            int o = r0 + r;
-            y[o] = nrv_requant(acc[r] + bias[o], qp->M0[o], qp->shift[o], qp->out_zp,
-                               qp->act_min, qp->act_max);
-        }
+        const nrv_qp_t part = { qp->in_zp, qp->out_zp, qp->act_min, qp->act_max, qp->M0 + r0, qp->shift + r0 };
+        nrv_requant_row(acc, bias + r0, n, &part, y + r0);
     }
 }
 
@@ -145,15 +163,37 @@ static const int8_t *nrv_column(const int8_t *x, const nrv_conv_geo_t *g, int oy
     return col;
 }
 
-void nrv_conv2d_s8(const int8_t *x, const nrv_conv_geo_t *g, const void *W, int wbits,
+void nrv_conv2d_s8(const int8_t *x, const nrv_conv_geo_t *geo, const void *W, int wbits,
                    const int32_t *bias, const nrv_qp_t *qp, int8_t *y, int8_t *col)
 {
-    const int K = g->k_h * g->k_w * g->in_c;
-    for (int oy = 0; oy < g->out_h; oy++)
-        for (int ox = 0; ox < g->out_w; ox++) {
-            const int8_t *xc = nrv_column(x, g, oy, ox, (int8_t)qp->in_zp, col);
-            nrv_fc_s8(xc, K, W, wbits, bias, g->out_c, qp, y + ((size_t)oy * g->out_w + ox) * g->out_c);
+    nrv_conv_geo_t flat = *geo;
+    const nrv_conv_geo_t *g = &flat;
+    if (g->k_h == 1 && g->k_w == 1 && g->s_h == 1 && g->s_w == 1 && !g->pad_t && !g->pad_l && g->in_w == g->out_w &&
+        (uint32_t)g->out_h * g->out_w <= 0xFFFFu) {
+        flat.in_w = flat.out_w = (uint16_t)(g->out_h * g->out_w);   /* 1x1: the image is one long row of pixels */
+        flat.in_h = flat.out_h = 1;
+    }
+    const int K = g->k_h * g->k_w * g->in_c, O = g->out_c;
+    /* columns [x0, x1) of the output see no padding (given that the row does not) */
+    const int span = (g->k_w - 1) * g->d_w, x0 = (g->pad_l + g->s_w - 1) / g->s_w;
+    int x1 = g->in_w - 1 - span + g->pad_l < 0 ? 0 : (g->in_w - 1 - span + g->pad_l) / g->s_w + 1;
+    if (x1 > g->out_w) x1 = g->out_w;
+    for (int oy = 0; oy < g->out_h; oy++) {
+        const int iy = oy * g->s_h - g->pad_t, inside = iy >= 0 && iy + (g->k_h - 1) * g->d_h < g->in_h;
+        for (int ox = 0; ox < g->out_w; ) {
+            if (inside && ox >= x0 && ox < x1) {
+                int n = x1 - ox;
+                const int32_t *acc = nrv_backend_conv(x + ((size_t)iy * g->in_w + (size_t)(ox * g->s_w - g->pad_l)) * g->in_c, g, W, wbits, &n);
+                if (acc) {
+                    for (; n > 0; n--, ox++, acc += O, y += O)
+                        nrv_requant_row(acc, bias, O, qp, y);
+                    continue;
+                }
+            }
+            nrv_fc_s8(nrv_column(x, g, oy, ox, (int8_t)qp->in_zp, col), K, W, wbits, bias, O, qp, y);
+            ox++; y += O;
         }
+    }
 }
 
 void nrv_conv1d_s8(const int8_t *x, const nrv_conv_geo_t *g, const void *W, int wbits,
@@ -176,28 +216,55 @@ void nrv_conv_bp_s8(const int8_t *x, const nrv_conv_geo_t *g, const uint8_t *Whi
 }
 
 /* ------------------------------------------------------------------ */
+typedef struct {
+    int kh, kw;                 /* taps that lie inside the input */
+    int wskip;                  /* weights to skip after each row of taps (those outside) */
+    int wnext;                  /* ... and to the first used weight of the next channel */
+    int right, down;            /* input distance to the next tap; from the end of a row of taps to the next row */
+} nrv_dw_t;
+
+/* All channels of one output pixel. One function without calls: it has to run from a small cache, and
+ * neighbouring channels sit next to each other in x, so this order reuses every line that is loaded. */
+NRV_FAST void nrv_dw_pixel(const nrv_dw_t *d, const int8_t *x, const int8_t *w, const int32_t *bias, const nrv_qp_t *qp, int C, int8_t *y)
+{
+    const int kh = d->kh, kw = d->kw, wskip = d->wskip, wnext = d->wnext, right = d->right, down = d->down;
+    const int32_t in_zp = qp->in_zp, zp = qp->out_zp, lo = qp->act_min, hi = qp->act_max;
+    const int32_t *M0 = qp->M0;
+    const int8_t *shift = qp->shift;
+    for (; C; C--, x++, w += wnext) {
+        const int8_t *p = x;
+        int32_t acc = *bias++;
+        for (int j = kh; j; j--, p += down, w += wskip)
+            for (int k = kw; k; k--, p += right)
+                acc += (*p - in_zp) * *w++;
+        *y++ = nrv_requant(acc, *M0++, *shift++, zp, lo, hi);
+    }
+}
+
 void nrv_dwconv_s8(const int8_t *x, const nrv_conv_geo_t *g, const int8_t *W,
                    const int32_t *bias, const nrv_qp_t *qp, int8_t *y)
 {
-    const int C = g->in_c, IH = g->in_h, IW = g->in_w, KK = g->k_h * g->k_w;
-    const int32_t zp = qp->in_zp;
+    const int C = g->in_c, IH = g->in_h, IW = g->in_w, kh = g->k_h, kw = g->k_w;
+    nrv_dw_t d;
+    d.right = g->d_w * C;
     for (int oy = 0; oy < g->out_h; oy++) {
-        for (int ox = 0; ox < g->out_w; ox++) {
-            int8_t *yo = y + ((size_t)oy * g->out_w + ox) * C;
-            for (int c = 0; c < C; c++) {
-                int32_t acc = bias[c];
-                const int8_t *wc = W + (size_t)c * KK;
-                for (int ky = 0; ky < g->k_h; ky++) {
-                    int iy = oy * g->s_h - g->pad_t + ky * g->d_h;
-                    if (iy < 0 || iy >= IH) continue;
-                    for (int kx = 0; kx < g->k_w; kx++) {
-                        int ix = ox * g->s_w - g->pad_l + kx * g->d_w;
-                        if (ix < 0 || ix >= IW) continue;
-                        acc += ((int32_t)x[((size_t)iy * IW + ix) * C + c] - zp) * wc[ky * g->k_w + kx];
-                    }
-                }
-                yo[c] = nrv_requant(acc, qp->M0[c], qp->shift[c], qp->out_zp, qp->act_min, qp->act_max);
-            }
+        /* taps outside the input count as the zero point, i.e. contribute nothing: use only the taps
+         * [ky0, ky1) x [kx0, kx1) */
+        const int iy = oy * g->s_h - g->pad_t;
+        int ky0 = 0, ky1 = kh;
+        while (ky0 < kh && iy + ky0 * g->d_h < 0) ky0++;
+        while (ky1 > ky0 && iy + (ky1 - 1) * g->d_h >= IH) ky1--;
+        for (int ox = 0; ox < g->out_w; ox++, y += C) {
+            const int ix = ox * g->s_w - g->pad_l;
+            int kx0 = 0, kx1 = kw;
+            while (kx0 < kw && ix + kx0 * g->d_w < 0) kx0++;
+            while (kx1 > kx0 && ix + (kx1 - 1) * g->d_w >= IW) kx1--;
+            d.kh = kx1 > kx0 ? ky1 - ky0 : 0;
+            d.kw = kx1 - kx0;
+            d.wskip = kw - d.kw;
+            d.wnext = (kh - d.kh) * kw;
+            d.down = g->d_h * IW * C - d.kw * d.right;
+            nrv_dw_pixel(&d, x + ((ptrdiff_t)(iy + ky0 * g->d_h) * IW + ix + kx0 * g->d_w) * C, W + ky0 * kw + kx0, bias, qp, C, y);
         }
     }
 }

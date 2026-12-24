@@ -1,4 +1,4 @@
-# NeuralRV: project status (20 Dec 2026, v0.4.0)
+# NeuralRV: project status (25 Dec 2026, v0.5.0)
 
 **In one sentence:** the SoC, the adaptive NPU, the software stack, an ASIC slice, real-data models
 and three paper drafts exist and are verified in simulation, by EDA tools and on real datasets.
@@ -10,8 +10,10 @@ paper is submitted.
   (15 slaves), DMA, GPIO/UART/timer/7-seg, interrupt block, WFI + PMU low power, legacy 4x4 INT8 NPU.
 * **NPU v2.1** (`rtl/npu_v2/`): W8A8 / W4A8 / bit-plane VMM, zero-skip, requantiser, confidence unit,
   hardware EXIT / ESCALATE / ACCEPT_CHEAP / SKIP decisions with an energy-level input; CFU and bus ports.
+* **The array from plain C (v0.5):** `libnrv` functions and the loop translator `nrvcc` (`sw/nrv/`): marked C loops run on the
+  array, bit-exact, and stay in C when that is predicted faster.
 * **Software:** `nrvc` ONNX compiler with a bit-exact golden model, `nrv_nn` kernels, C SDK
-  (16 examples), Arduino core, LiteX/VexRiscv platform (`litex/`).
+  (19 examples), Arduino core, LiteX/VexRiscv platform (`litex/`).
 * **Models on real data:** Speech Commands keyword spotting (DS-CNN-64/32, pretrained in
   `models/kws_dscnn/pretrained/`) and CWRU bearing-fault CNNs (INT8 / INT4 / bit-plane, 3 seeds).
 * **ASIC:** SKY130 Tiny Tapeout 8x2 slice; v2.1b RTL (slow-corner timing nearly closed at 50 MHz) in
@@ -22,8 +24,9 @@ paper is submitted.
 ## What is verified, and how
 | Claim | Method |
 |---|---|
-| CPU, caches, bus, DMA, interrupts, WFI/PMU work | RTL simulation, `run_all_tests.sh`: all suites pass (Linux, 20 Dec 2026) |
-| All 16 SDK programs run correctly, incl. the always-on CWRU app and the real KWS model | full-SoC Verilator simulation, outputs bit-exact vs golden model |
+| CPU, caches, bus, DMA, interrupts, WFI/PMU work | RTL simulation, `run_all_tests.sh`: all suites pass (Linux, 25 Dec 2026) |
+| 13 everyday C jobs run 1.2x to 8.4x faster than `-O2` loops on the 4x4 array, two of them declined or done in integer C | cycle counts on the full-SoC RTL and on the LiteX SoC, every result compared with plain C (`sw/nrv/README.md`) |
+| All 19 SDK programs run correctly, incl. the always-on CWRU app and the real KWS model | full-SoC Verilator simulation, outputs bit-exact vs golden model |
 | Bit-plane escalation == W8A8, bit for bit | mathematical proof + exhaustive check (15.7 M products) + about 258 k RTL checks per simulator |
 | Compiler requantisation and ops are exact | 200 k cases + 5 models + 6 bit-plane models, host C == NumPy golden (Linux and Windows) |
 | KWS accuracy: DS-CNN-64 94.06 %, DS-CNN-32 92.53 % (INT8, 5,688 official test clips) | trained on the student's PC; generated C bit-exact on 64 clips (re-checked independently) |
@@ -61,7 +64,7 @@ level 2); the LiteX SoC with SDRAM; the v2.1 hardening (GitHub Action) and silic
 |---|---|---|---|
 | 1 | Dec 2026 | Merge v3 on GitHub; Windows checks; Quartus runs 5-7 | **done** |
 | 2 | Dec 2026 | KWS on real data; CWRU 3 seeds; P1 per-layer sparsity | **done** |
-| 3 | Jan 2027 | Push v0.4.0 (this release); set up the Tiny Tapeout repo from the template, rename the top to `tt_um_Karmanyavadhikaraste17_neuralrv`, GDS action + precheck + GL test green | next |
+| 3 | Jan 2027 | Push v0.5.0 (this release); run `nrv_hello` and `nrv_cookbook` on the DE2-115 with the NPU v2.1 bitstream; Quartus run 8: NPU v2.1 with `CACHE_SETS=256` (libnrv gains 10-50 % more in simulation, `sw/nrv/README.md`); set up the Tiny Tapeout repo from the template, rename the top to `tt_um_Karmanyavadhikaraste17_neuralrv`, GDS action + precheck + GL test green | next |
 | 4 | Jan 2027 | Board bring-up: `hw_selftest` -> `NRV OK`; verify I2C pins; wire the INA226; first measured energy (idle vs work) | |
 | 5 | Jan-Feb 2027 | KWS: tuned static mixed-precision baseline, McNemar test on the same clips, buffer energy; `export_testvec.py` on the training PC | |
 | 6 | Mar 2027 | Board energy W8A8 vs W4A8 vs zero-skip (P1); advisor review | |

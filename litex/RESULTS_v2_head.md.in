@@ -1,5 +1,12 @@
 # Gap 4: loose vs tight coupling of the same NPU datapath on the LiteX main platform
 
+> **Note, 25 Dec 2026.** These tables were measured with the v0.4 kernels of `sw/nrv_nn`. With the faster v0.5 kernels the
+> whole CWRU models were run again (all bit-exact): software 3.55 M instead of 3.69 M cycles for the INT8 model, best
+> coupling 1.63 M (`TIGHT_BUF`, 2.17x), as before. For the 4-bit model the two loose variants moved from 1.42-1.43 M to
+> 1.64-1.82 M cycles although they execute **fewer** instructions, and changing only the link order moved them by 9 %:
+> the 4 KB direct-mapped caches make single runs sensitive to code placement. Differences below about 15 % between
+> couplings should not be interpreted until each case is averaged over several link orders. Do this before paper P3.
+
 **Question.** On a small RISC-V MCU-class SoC, should an INT8 accelerator be attached
 *loosely* (a memory-mapped bus peripheral with local SRAM) or *tightly* (a custom-instruction
 unit inside the CPU pipeline)? And does the answer depend on the layer?

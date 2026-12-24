@@ -1,6 +1,26 @@
 # NeuralRV - test status
 
-**Last full run: 20 Dec 2026 (v0.4.0)**, `./run_all_tests.sh` on a fresh clone, Linux (Icarus 12.0,
+**Last full run: 25 Dec 2026 (v0.5.0)**, `./run_all_tests.sh`, Linux (Icarus 12.0, Verilator 5.020, Yosys 0.33,
+riscv64-unknown-elf-gcc 13.2.0, Python 3.13, arduino-cli 1.1.1): **all suites pass**.
+
+| suite | result | detail | time |
+|---|---|---|---:|
+| rtl | **PASS** | 17 / 17 | 47 s |
+| sdk | **PASS** | 27 / 27 programs on the RTL, now with `nrv_hello`, `nrv_cookbook` (with and without the array), `nrv_pragma`, `kws_speech USE_ARRAY=1` | 246 s |
+| npu_v2 | **PASS** | 38 / 38 | 140 s |
+| compiler | **PASS** | qmath + 5 op-coverage + bit-plane models, bit-exact with the new `nrv_nn` kernels | 21 s |
+| litex_cfu, litex | **PASS** | 20,000 CFU operations; 23 / 23 | 132 s |
+| arduino | **PASS** | 3 / 3 | 30 s |
+| sync, tools | **PASS** | generated files and copies up to date; 8 tool checks | 0 s |
+| **libnrv** | **PASS** | `sw/nrv/tests/run_tests.py`: 6 groups | 40 s |
+
+Checked by hand in addition: `nrv_cookbook` on the RTL with 8x8 and 16x16 arrays and on the LiteX simulation, all five parts (every
+result equal to plain C); builds of `nrv_hello`, `nrv_cookbook`, `nrv_pragma`, `kws_speech USE_ARRAY=1` and the Arduino NRV sketches with xPack
+riscv-none-elf-gcc 14.2.0 and 15.2.0 and newlib, the toolchain used on Windows, and runs of the first three of these images on the RTL.
+
+## Run of 20 Dec 2026 (v0.4.0)
+
+`./run_all_tests.sh` on a fresh clone, Linux (Icarus 12.0,
 Verilator 5.020, Yosys 0.33, riscv64-unknown-elf-gcc 13.2.0, Python 3.13): **all suites pass**
 (arduino skipped: arduino-cli not installed in that container). The same run on Windows (student's PC,
 xPack riscv-none-elf-gcc 15.2.0) passed the SDK builds of all examples and the three compiler suites.
