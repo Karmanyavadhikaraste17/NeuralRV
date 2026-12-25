@@ -36,3 +36,6 @@ commits got new hashes; content, order and subject lines are unchanged. Find a c
 | `cfe0ed0` | `release/v0.6.0-rc` | exp(kws): cascade against the best static mixed-precision model |
 | `5b00618` | `release/v0.6.0-rc` | exp(kws): verdict rule fixed before the run, INT8-only reference, honest escalation cost |
 | `a3ee69a` | `release/v0.6.0-rc` | ci: check_generated ignores Python caches |
+| `d9c2eb8` | `release/v0.6.0-rc` | docs: commit table for the audit, board steps warn about old bitstreams |
+| `c2128f7` | `release/v0.6.0-rc` | fix(sdk): NPU driver, legacy backend and self-tests work on the chip with the NPU v2 |
+| `5d6a784` | `release/v0.6.0-rc` | fix(sim/fw): the built-in image tests the array that is there |

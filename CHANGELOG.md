@@ -21,6 +21,8 @@ A hostile review of v0.5.0 (`docs/audit/`) found faults that all green test suit
 * `nrvcc`: a repeat loop inside a marked nest multiplied the results.
 * `libnrv`: wrong results with status 0 when the DMA was busy, when the program wrote the weight memory, or after `nrv_fmat_init` on a reused buffer.
 * `nrvc`: padded AveragePool, ArgMax above 128 values; forms that cannot be compiled correctly are now refused with a reason.
+* The built-in FPGA image, `hw_selftest`, the NPU driver and the legacy network backend now work on the chip with the NPU v2. The image printed
+  `NRV FAIL` there and the backend returned wrong results.
 * Handlers that restart a timer no longer nest without end. CMake builds every example.
 
 ### Added

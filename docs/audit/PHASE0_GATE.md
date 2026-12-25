@@ -36,11 +36,14 @@ Not run by anyone in this review: Quartus, LibreLane, a board, GitHub Actions, W
 138 grouped claims (`phase0/17-claims-papers.md`): 42 supported by raw data or code, 70 weakly supported, 5 unsupported, 21 contradicted.
 
 ## Found
-Register: `FINDINGS.md`. P0: **3**, all fixed. P1: 11 fixed, 17 open. P2: 3 fixed, 12 open.
+Register: `FINDINGS.md`. P0: **3**, all fixed. P1: 12 fixed, 17 open. P2: 3 fixed, 12 open.
 
 * CPU-1: the instruction behind MRET was executed.
 * CPU-2: an access in front of a division was repeated on the bus.
 * SOC-1: the CPU could hang for ever during a DMA.
+
+* FW-6, found last, by running the board plan on the RTL with the board's compiler: the first two board tests would have failed on a healthy
+  chip with the NPU v2.
 
 ## Fixed with proof
 See the first table of `FINDINGS.md`. New permanent tests: `sim/cpu_random`, `sim/soc_directed` (28 cases), `sdk/tests/irq_stress`, `sdk/tests/nrv_guards`,
