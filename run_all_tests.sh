@@ -30,7 +30,7 @@ LOG="$ROOT/build/test_all"
 mkdir -p "$LOG"
 QUICK=0; LONG=0; STRICT=0; ALLOW=""
 for a in "$@"; do
-  case "$a" in --quick) QUICK=1;; --long) LONG=1;; --strict) STRICT=1;; --allow-skip=*) ALLOW=",${a#*=},";; -h|--help) sed -n 2,28p "$0"; exit 0;; esac
+  case "$a" in --quick) QUICK=1;; --long) LONG=1;; --strict) STRICT=1;; --allow-skip=*) ALLOW=",${a#*=},";; -h|--help) sed -n 2,28p "$0"; exit 0;; *) echo "unknown option: $a (see --help)"; exit 2;; esac
 done
 PY="${PYTHON:-python3}"
 command -v "$PY" >/dev/null 2>&1 || PY=python

@@ -360,6 +360,8 @@ def load_onnx(path):
             G.nodes.append(Node("softmax", name, [x], outs))
             G.shapes[outs[0]] = in_shape
         elif op == "ArgMax":
+            if int(np.prod(in_shape)) > 128:
+                raise NotImplementedError(f"{name}: ArgMax over {int(np.prod(in_shape))} values (the int8 output holds 0..127); leave it out and call nrv_argmax_s8()")
             G.nodes.append(Node("argmax", name, [x], outs))
             G.shapes[outs[0]] = (1, 1, 1)
         else:

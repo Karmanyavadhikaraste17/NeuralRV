@@ -150,12 +150,13 @@ class Refused(nn.Module):
         elif self.kind == "Add constant per column": y = self.c(x) + self.row
         elif self.kind == "Add with broadcast": y = y + y.mean(dim=(2, 3), keepdim=True)
         elif self.kind == "Softmax over a map": y = torch.softmax(y, dim=1)
+        elif self.kind == "ArgMax over 384 values": y = torch.argmax(torch.flatten(y, 1), dim=1)
         elif self.kind == "MaxPool dilation": y = nn.functional.max_pool2d(y, 2, stride=1, dilation=2)
         return y
 
 
 REFUSED = ["BatchNorm after Relu", "Add constant after Relu", "Add constant per column", "Add with broadcast", "Softmax over a map",
-           "MaxPool dilation"]
+           "MaxPool dilation", "ArgMax over 384 values"]
 
 
 def run_refused(tmp):
