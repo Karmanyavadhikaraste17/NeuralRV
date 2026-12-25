@@ -11,8 +11,13 @@ int nrv_vmm_present(void)
     return NRV_VMM_REG(NRV_ID) == NRV_VMM_ID_VALUE;
 }
 
+/* libnrv remembers which weights are in the memory; tell it when this driver changes them */
+__attribute__((weak)) void nrv_evict(void);
+
 void nrv_vmm_write_wmem(uint32_t base, const uint32_t *src, size_t words)
 {
+    if (nrv_evict)
+        nrv_evict();
     volatile uint32_t *d = (volatile uint32_t *)NRV_VMM_WMEM + base;
     for (size_t i = 0; i < words; i++)
         d[i] = src[i];

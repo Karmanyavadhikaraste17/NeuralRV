@@ -118,6 +118,7 @@ const nrv_hw_t   *nrv_hw(void) { nrv_begin(); return &s_hw; }
 uint32_t nrv_check_errors(void) { return s_check_err; }
 
 static void evict(void) { s_nres = 0; s_wtop = 0; }
+void nrv_evict(void) { evict(); }
 static void forget(void) { s_min_macs = ((uint32_t)s_cost.call << 4) / (s_cost.cpu_mac + 1u) + 1; for (int i = 0; i < NRV_PLANS; i++) s_plan[i].meta = 0; evict(); }
 void nrv_force(int where) { s_force = (int8_t)where; }
 void nrv_set_cost(const nrv_cost_t *c) { nrv_begin(); if (c) s_cost = *c; forget(); }

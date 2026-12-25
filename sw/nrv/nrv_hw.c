@@ -21,6 +21,10 @@ static uint32_t hw_cycles(void) { uint32_t c; __asm__ volatile("csrr %0, mcycle"
 static int hw_dma(volatile uint32_t *dst, uint32_t step, const uint32_t *src, uint32_t run, uint32_t n)
 {
     uint32_t t = 0;
+    while (NRV_DMA_STATUS & NRV_DMA_STATUS_BUSY_Msk)    /* a transfer of the program itself: registers are locked */
+        if (++t > 2000000u)
+            return -1;
+    t = 0;
     NRV_DMA_SRC = (uint32_t)(uintptr_t)src;
     NRV_DMA_DST = (uint32_t)(uintptr_t)dst;
     NRV_DMA_LENGTH = run;
@@ -32,7 +36,7 @@ static int hw_dma(volatile uint32_t *dst, uint32_t step, const uint32_t *src, ui
     while (!(NRV_DMA_STATUS & NRV_DMA_STATUS_DONE_Msk))
         if (++t > 200000u)
             return -1;
-    return 0;
+    return NRV_DMA_STATUS & (NRV_DMA_STATUS_RD_ERR_Msk | NRV_DMA_STATUS_WR_ERR_Msk) ? -1 : 0;
 }
 
 /* ======================================================== LiteX SoC ====== */

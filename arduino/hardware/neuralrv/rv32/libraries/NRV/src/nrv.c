@@ -200,8 +200,7 @@ int nrv_fmat_init(nrv_fmat_t *M, const float *A, int m, int k, void *buf)
         if (s > M->coarsest) M->coarsest = s;
         for (int j = 0; j < kp; j++) M->q[i * kp + j] = (int8_t)(j < k ? nearest_int(A[j] * inv) : 0);
     }
-    nrv_keep(M->q, (size_t)m * (size_t)kp);            /* the converted matrix may stay in the array */
-    return NRV_LIB_OK;
+    return NRV_LIB_OK;                                 /* no nrv_keep(): buf belongs to the caller, who may reuse it */
 }
 
 FAST float nrv_fmatvec(const nrv_fmat_t *M, float *y, const float *x)

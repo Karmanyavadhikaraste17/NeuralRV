@@ -56,7 +56,8 @@ int nrv_matvec_q15(int16_t *y, const int16_t *A, const int16_t *x, int m, int k,
 
 /* float matrix x vector without an FPU: the matrix is converted once (buf: nrv_fmat_bytes(m, k)
  * bytes), then every product runs in integers. nrv_fmatvec() returns a bound: no output differs
- * from the exact real result by more than this. */
+ * from the exact real result by more than this. When buf is never used for anything else, nrv_keep(M.q, ...)
+ * lets the matrix stay in the array. */
 typedef struct { int m, k; int8_t *q; float *scale, coarsest; } nrv_fmat_t;
 #define nrv_fmat_bytes(m, k) ((size_t)(m) * (((size_t)(k) + 3u) & ~(size_t)3u) + (size_t)(m) * sizeof(float))
 int   nrv_fmat_init(nrv_fmat_t *M, const float *A, int m, int k, void *buf);

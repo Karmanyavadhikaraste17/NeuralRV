@@ -119,7 +119,15 @@ static void special(void)
     for (int i = 0; i < 20; i++) { double d = fabs(dy[i] - (double)fy[i]); if (d > worst) worst = d; if (fabs(dy[i]) > size) size = fabs(dy[i]); }
     CHECK(worst <= (double)bound && (double)bound < 0.2 * size + 1e9, "float bound holds");
     CHECK(worst < 0.02 * size, "float accuracy 2 %");
-    nrv_unkeep(NULL);
+    {                                                  /* the buffer of a float matrix is ordinary memory afterwards */
+        int8_t *w = (int8_t *)buf + 64, b8[48]; int32_t r[12]; int wrong = 0;
+        for (int frame = 0; frame < 5; frame++) {
+            FILL(w, 12 * 48); FILL(b8, 48);
+            nrv_matvec(r, w, b8, 12, 48);
+            for (int i = 0; i < 12; i++) { int32_t s = 0; for (int l = 0; l < 48; l++) s += w[48 * i + l] * b8[l]; wrong += s != r[i]; }
+        }
+        CHECK(!wrong, "buffer reused after nrv_fmat_init");
+    }
     static int8_t db[90 * 24], q[24]; static int32_t n2[90]; int32_t d2, bi = -1; long bd = 0;
     FILL(db, sizeof db); FILL(q, 24);
     nrv_norms(n2, db, 90, 24);

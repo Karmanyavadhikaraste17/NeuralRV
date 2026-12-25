@@ -89,6 +89,7 @@ void nrv_force(int where);                     /* tests: NRV_ON_CPU, NRV_ON_ARRA
 void nrv_check(int on);                        /* recompute every output in plain C and compare */
 uint32_t nrv_check_errors(void);
 int  nrv_keep(const void *p, size_t bytes);    /* promise: this memory does not change */
+void nrv_evict(void);                          /* call after writing the memories of the array yourself */
 void nrv_unkeep(const void *p);                /* end of the promise (NULL = all) */
 
 /* ------------------------------------------------------- porting interface */
