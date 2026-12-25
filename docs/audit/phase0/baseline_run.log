@@ -1,0 +1,43 @@
+NeuralRV full test run - 2026-12-25 03:21
+
+---- rtl: bash scripts/run_regression.sh
+rtl        PASS  17 passed, 0 failed, 0 skipped  (44s)
+---- sdk: bash sdk/sim/run_all.sh
+sdk        PASS  29 passed, 0 failed (C examples on the RTL)  (401s)
+           golden check: 24/24 bit-exact, cycles/inference avg 6603 (min 6584, max 6679)
+           golden check: 24/24 bit-exact, cycles/inference avg 27754 (min 27749, max 27817)
+           avg cycles/inference: 14570476, 1 of 1 clips recognised
+           avg cycles/inference: 8067804, 1 of 1 clips recognised
+---- npu_v2: bash sim/npu_v2/run_all.sh --quick
+npu_v2     PASS  38 / 38 passed  (191s)
+---- compiler: python3 compiler/tests/run_all.py
+compiler   PASS  qmath + 5 op-coverage models (ref + NPU-emul, bit-exact)  (26s)
+---- litex_cfu: bash -c iverilog -g2012 -o '/home/claude/v5/w/wt/audit/build/test_all/litex_cfu.vvp' litex/sim/tb/tb_nrv_dot4.v litex/rtl/*.v && vvp -n '/home/claude/v5/w/wt/audit/build/test_all/litex_cfu.vvp'
+litex_cfu  PASS  TEST PASSED (20000 random CFU ops)  (1s)
+---- litex: bash litex/run_tests.sh
+litex      PASS  litex/run_tests.sh: 23 passed, 0 failed    (252s)
+arduino    PASS  3/3 (compile Blink, SerialEcho; Blink on the RTL)  (49s)
+sync       PASS   register map, NPU v2 header copy, Arduino SDK copy up to date  (1s)
+---- tools: python3 scripts/test_tools.py
+tools      PASS  9 checks (DMEM lanes, MIF updater, energy tools)  (0s)
+---- libnrv: python3 sw/nrv/tests/run_tests.py
+libnrv     PASS  6 groups: random nests on 9 hardware models, C and C++ API, nrvcc  (49s)
+vibration  PASS  avg cycles/inference: adaptive 5326732, full 8683479 (2 of 4 windows exit early)  (78s)
+
+| suite | result | detail | time (s) |
+|---|---|---|---:|
+| rtl | PASS | 17 passed, 0 failed, 0 skipped | 44 |
+| sdk | PASS | 29 passed, 0 failed (C examples on the RTL) | 401 |
+| npu_v2 | PASS | 38 / 38 passed | 191 |
+| compiler | PASS | qmath + 5 op-coverage models (ref + NPU-emul, bit-exact) | 26 |
+| litex_cfu | PASS | TEST PASSED (20000 random CFU ops) | 1 |
+| litex | PASS | litex/run_tests.sh: 23 passed, 0 failed   | 252 |
+| arduino | PASS | 3/3 (compile Blink, SerialEcho; Blink on the RTL) | 49 |
+| sync | PASS |  register map, NPU v2 header copy, Arduino SDK copy up to date | 1 |
+| tools | PASS | 9 checks (DMEM lanes, MIF updater, energy tools) | 0 |
+| libnrv | PASS | 6 groups: random nests on 9 hardware models, C and C++ API, nrvcc | 49 |
+| vibration | PASS | avg cycles/inference: adaptive 5326732, full 8683479 (2 of 4 windows exit early) | 78 |
+
+tools: Icarus Verilog version 12.0 (stable) () | Verilator 5.020 2024-01-01 rev (Debian 5.020-1) | Yosys 0.33 (git sha1 258 | riscv64-unknown-elf-gcc (13.2.0-11ubuntu1+12) 13.2.0 | Python 3.13.18
+logs: build/test_all/
+ALL SUITES PASSED
