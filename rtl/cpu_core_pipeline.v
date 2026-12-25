@@ -669,11 +669,18 @@ module cpu_core_pipeline #(
     // =========================================================================
     // Stage 4: Memory Access & L1 D-Cache Interface (MEM Stage)
     // =========================================================================
-    wire exmem_needs_mem = exmem_valid && (exmem_mem_write || exmem_is_load);
+    // FIX (25 Dec 2026): while a DIV/REM (or MUL) holds EX, EX/MEM keeps the older instruction so that its
+    // result can still be forwarded. That instruction used to be executed again and again: a store or load was
+    // repeated on the bus, npu.start started several transfers, minstret over-counted. exmem_retired marks an
+    // instruction that has already left for WB; it stays visible to forwarding only.
+    // Test: sim/soc_directed (access_div, minstret).
+    reg  exmem_retired;
+    wire exmem_live      = exmem_valid && !exmem_retired;
+    wire exmem_needs_mem = exmem_live && (exmem_mem_write || exmem_is_load);
     reg  mem_txn_started;
     
-    wire mem_we = exmem_valid && exmem_mem_write && !mem_txn_started;
-    wire mem_re = exmem_valid && exmem_is_load && !mem_txn_started;
+    wire mem_we = exmem_live && exmem_mem_write && !mem_txn_started;
+    wire mem_re = exmem_live && exmem_is_load && !mem_txn_started;
     wire [31:0] mem_rdata_w;
     wire mem_done_w;
 
@@ -684,6 +691,16 @@ module cpu_core_pipeline #(
             mem_txn_started <= 1'b0;
         else if (mem_we || mem_re)
             mem_txn_started <= 1'b1;
+    end
+
+    wire exmem_leaves = exmem_live && (!exmem_needs_mem || mem_done_w);   // goes to MEM/WB at the next edge
+    always @(posedge gclk or negedge rst_n) begin
+        if (!rst_n)
+            exmem_retired <= 1'b0;
+        else if (!stall_idex_exmem)
+            exmem_retired <= 1'b0;                                        // EX/MEM takes the next instruction
+        else if (exmem_leaves)
+            exmem_retired <= 1'b1;
     end
 
     // Memory bus stall condition asserted while transaction is pending
@@ -795,7 +812,7 @@ module cpu_core_pipeline #(
             memwb_result    <= 32'd0;
             memwb_rd_a      <= 5'd0;
             memwb_reg_write <= 1'b0;
-        end else if (exmem_valid && (!exmem_needs_mem || mem_done_w)) begin
+        end else if (exmem_leaves) begin
             memwb_valid     <= 1'b1;
             memwb_result    <= exmem_is_load ? load_result : exmem_exec_result;
             memwb_rd_a      <= exmem_rd_a;
@@ -878,8 +895,8 @@ module cpu_core_pipeline #(
     // =========================================================================
     // Custom Coprocessor Trigger Signals (NPU Hardware Acceleration)
     // =========================================================================
-    assign npu_start_pulse = exmem_valid & exmem_npu_start_trigger;
-    assign npu_swap_pulse  = exmem_valid & exmem_npu_swap_trigger;
+    assign npu_start_pulse = exmem_live & exmem_npu_start_trigger;
+    assign npu_swap_pulse  = exmem_live & exmem_npu_swap_trigger;
     assign custom_dma_src  = exmem_dma_src;
     assign custom_dma_dst  = exmem_dma_dst;
     assign custom_dma_cfg  = exmem_dma_cfg;
