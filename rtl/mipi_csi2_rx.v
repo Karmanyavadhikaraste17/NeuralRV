@@ -90,8 +90,11 @@ module mipi_csi2_rx #(
     // Manages write and read address/data channel protocol assertions.
     // Confirms transactions cleanly, returning valid response handshakes.
     // -------------------------------------------------------------------------
+    reg aw_got, w_got;   // write address / last write data accepted
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
+            aw_got    <= 1'b0;
+            w_got     <= 1'b0;
             S_AWREADY <= 1'b0;
             S_WREADY  <= 1'b0;
             S_BVALID  <= 1'b0;
@@ -100,28 +103,24 @@ module mipi_csi2_rx #(
             S_RVALID  <= 1'b0;
             S_RID     <= {ID_WIDTH{1'b0}};
         end else begin
-            // --- Write Address Channel Handshake ---
-            if (S_AWVALID && !S_AWREADY) begin
-                S_AWREADY <= 1'b1;
-                S_BID     <= S_AWID; // Capture transaction ID for write response
-            end else begin
-                S_AWREADY <= 1'b0;
+            // --- Write: address and data are taken in any order, then answered once ---
+            // (FIX 25 Dec 2026: BVALID needed AWVALID and WVALID in the same cycle, which the interconnect
+            // never produces, so every store to this slave hung the core.)
+            S_AWREADY <= S_AWVALID && !S_AWREADY && !aw_got && !S_BVALID;
+            S_WREADY  <= S_WVALID && !S_WREADY && !w_got && !S_BVALID;
+            if (S_AWVALID && S_AWREADY) begin
+                aw_got <= 1'b1;
+                S_BID  <= S_AWID; // Capture transaction ID for write response
             end
-
-            // --- Write Data Channel Handshake ---
-            if (S_WVALID && !S_WREADY) begin
-                S_WREADY <= 1'b1;
-            end else begin
-                S_WREADY <= 1'b0;
-            end
-
-            // --- Write Response Channel Handshake ---
-            if (S_AWVALID && S_WVALID && !S_BVALID) begin
+            if (S_WVALID && S_WREADY && S_WLAST) w_got <= 1'b1;
+            if (aw_got && w_got) begin
                 S_BVALID <= 1'b1;
-            end else if (S_BREADY) begin
+                aw_got   <= 1'b0;
+                w_got    <= 1'b0;
+            end else if (S_BVALID && S_BREADY) begin
                 S_BVALID <= 1'b0;
             end
-            
+
             // --- Read Address Channel Handshake ---
             if (S_ARVALID && !S_ARREADY) begin
                 S_ARREADY <= 1'b1;
