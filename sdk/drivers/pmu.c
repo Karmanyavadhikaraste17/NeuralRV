@@ -46,6 +46,7 @@ void nrv_sleep_until(volatile uint32_t *flag)
 {
     nrv_irq_global_disable();
     while (!*flag) {
+        nrv_irq_ext_unpark();
         nrv_wfi();                 /* wakes on a pending enabled IRQ even with MIE = 0 */
         nrv_irq_global_enable();   /* the pending interrupt is taken here            */
         nrv_irq_global_disable();

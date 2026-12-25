@@ -63,10 +63,7 @@ static void uart_rx_isr(void)
             s_head = next;
         }
     }
-    /* one handler serves UART, NPU and DMA: a source nobody clears would interrupt for ever */
-    uint32_t others = nrv_irq_ext_pending() & nrv_irq_ext_enabled() & ~NRV_IRQ_SRC_UART;
-    if (others)
-        nrv_irq_ext_enable(nrv_irq_ext_enabled() & ~others);
+    nrv_irq_ext_settle(NRV_IRQ_SRC_UART);       /* this is the only handler: NPU and DMA must not interrupt for ever */
 }
 
 int nrv_uart_available(void)

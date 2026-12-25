@@ -75,6 +75,12 @@ static inline uint32_t nrv_irq_ext_pending(void) { return *(volatile uint32_t *)
 /** Clear sticky sources (only NRV_IRQ_SRC_NPU is sticky). */
 static inline void nrv_irq_ext_clear(uint32_t mask) { *(volatile uint32_t *)0x80002100u = mask; }
 
+/** For handlers that serve only the sources in @p served: the others have done their work by waking the CPU.
+ *  A source whose level stays high (DMA and NPU v2, until DONE is cleared) is parked, that is switched off;
+ *  nrv_irq_ext_unpark() enables it again once the level is gone (nrv_sleep_until() does that before it sleeps). */
+void nrv_irq_ext_settle(uint32_t served);
+void nrv_irq_ext_unpark(void);
+
 /** Install a handler for synchronous exceptions (ecall, illegal instruction). NULL restores the default (print + halt). */
 void nrv_trap_attach(nrv_trap_handler_t fn);
 

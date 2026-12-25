@@ -59,6 +59,7 @@ int main(void)
     NRV_DMA_SRC_STRIDE = 0; NRV_DMA_DST_STRIDE = 0; NRV_DMA_ROW_COUNT = 40;
     NRV_DMA_START(from, to, NRV_DMA_CFG(255, 0));   /* a long transfer of the program itself */
     check("own DMA transfer still running", nrv_matvec(y, A, x, 8, 256), &A[0][0], 8, 256);
+    NRV_DMA_WAIT();                                 /* hung: the transfer of libnrv has no interrupt enable */
 
     nrv_keep(K, sizeof K);
     for (int i = 0; i < 3; i++) nrv_matvec(y, K, x, 16, 64);
@@ -85,14 +86,30 @@ int main(void)
     /* the UART handler is the only one for UART, NPU and DMA: a finished array job must not interrupt for ever */
     nrv_uart_rx_irq_enable();
     nrv_irq_ext_enable(NRV_IRQ_SRC_UART | NRV_IRQ_SRC_NPU);
-    uint32_t before = nrv_irq_count;
-    NRV_VMM_REG(NRV_KT) = 1;
-    NRV_VMM_REG(NRV_CTRL) = NRV_CTRL_START | NRV_CTRL_CLEAR_ACC | NRV_CTRL_IRQ_EN;
-    nrv_delay_us(200);
-    uint32_t taken = nrv_irq_count - before;
-    nrv_print("array interrupts with the UART handler "); nrv_print_u32(taken, 1); nrv_print("\n");
-    bad += taken != 1;
-    NRV_VMM_REG(NRV_CTRL) = 0;
+    for (int round = 0; round < 2; round++) {
+        uint32_t before = nrv_irq_count;
+        nrv_irq_ext_unpark();
+        NRV_VMM_REG(NRV_KT) = 1;
+        NRV_VMM_REG(NRV_CTRL) = NRV_CTRL_START | NRV_CTRL_CLEAR_ACC | NRV_CTRL_IRQ_EN;
+        nrv_delay_us(200);
+        uint32_t taken = nrv_irq_count - before;
+        nrv_print("array interrupts with the UART handler "); nrv_print_u32(taken, 1); nrv_print("\n");
+        bad += taken != 1;
+        NRV_VMM_REG(NRV_CTRL) = 0;
+    }
+    /* the same for the DMA: sleep until a copy is done, twice */
+    nrv_irq_ext_enable(NRV_IRQ_SRC_UART | NRV_IRQ_SRC_DMA);
+    for (int round = 0; round < 2; round++) {
+        uint32_t before = nrv_irq_count;
+        nrv_irq_ext_unpark();
+        NRV_DMA_ROW_COUNT = 1;
+        NRV_DMA_START(from, to, NRV_DMA_CFG(200, 0));
+        nrv_delay_us(100);
+        uint32_t taken = nrv_irq_count - before;
+        nrv_print("copy interrupts with the UART handler "); nrv_print_u32(taken, 1); nrv_print("\n");
+        bad += taken != 1;
+        NRV_DMA_STATUS = NRV_DMA_STATUS_DONE_Msk;
+    }
     nrv_uart_rx_irq_disable();
 
     nrv_timer_periodic(20, again);

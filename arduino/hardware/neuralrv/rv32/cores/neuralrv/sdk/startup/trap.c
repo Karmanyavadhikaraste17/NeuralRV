@@ -28,6 +28,31 @@ void nrv_trap_attach(nrv_trap_handler_t fn)
     s_trap_handler = fn;
 }
 
+static volatile uint32_t s_parked;
+
+void nrv_irq_ext_settle(uint32_t served)
+{
+    uint32_t others = nrv_irq_ext_enabled() & ~served;
+    nrv_irq_ext_clear(others);                     /* the legacy NPU sends a pulse, NPU v2 and DMA hold a level */
+    others &= nrv_irq_ext_pending();
+    if (others) {
+        s_parked |= others;
+        nrv_irq_ext_enable(nrv_irq_ext_enabled() & ~others);
+    }
+}
+
+void nrv_irq_ext_unpark(void)
+{
+    if (!s_parked)
+        return;
+    uint32_t s = nrv_irq_save();
+    nrv_irq_ext_clear(s_parked);
+    uint32_t ready = s_parked & ~nrv_irq_ext_pending();
+    s_parked &= ~ready;
+    nrv_irq_ext_enable(nrv_irq_ext_enabled() | ready);
+    nrv_irq_restore(s);
+}
+
 /* Raw, allocation-free UART output usable from trap context. */
 static void trap_putc(char c)
 {

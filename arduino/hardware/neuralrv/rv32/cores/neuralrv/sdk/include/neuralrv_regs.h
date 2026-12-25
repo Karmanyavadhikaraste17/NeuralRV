@@ -364,7 +364,7 @@ typedef struct {
 /** @} */
 
 /* ========================================================================== */
-/** @name DMA - AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows). Also startable with the custom-0 npu.start instruction. DONE & IRQ_EN drives the cores' npu_irq input (used by npu.wait), not the CSR file. (RTL: axi4_dma.v (register port connected Dec 2026)) */
+/** @name DMA - AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows). Also startable with the custom-0 npu.start instruction. npu.wait waits while it is busy; DONE & IRQ_EN is bit 2 of TIMER.IRQ_PENDING. (RTL: axi4_dma.v (register port connected Dec 2026)) */
 /** @{ */
 #define NRV_DMA_BASE 0x80006000UL
 #define NRV_DMA_CTRL_OFFSET 0x000u  /**< RW: Control */
@@ -372,7 +372,7 @@ typedef struct {
 #define NRV_DMA_CTRL_START_Pos 0u
 #define NRV_DMA_CTRL_START_Msk 0x00000001u  /**< Start (self-clearing) */
 #define NRV_DMA_CTRL_IRQ_EN_Pos 1u
-#define NRV_DMA_CTRL_IRQ_EN_Msk 0x00000002u  /**< Drive npu_irq when DONE */
+#define NRV_DMA_CTRL_IRQ_EN_Msk 0x00000002u  /**< Raise the DMA interrupt (TIMER.IRQ_PENDING bit 2) when DONE */
 #define NRV_DMA_CTRL_SOFT_RESET_Pos 2u
 #define NRV_DMA_CTRL_SOFT_RESET_Msk 0x00000004u  /**< Clears the registers; ignored while BUSY */
 #define NRV_DMA_STATUS_OFFSET 0x004u  /**< RW: Status (DONE is write-1-to-clear) */
@@ -486,7 +486,7 @@ typedef struct {
 /** @name Custom instructions (opcode custom-0 = 0x0B) */
 /** @{ */
 /* nrv.dma: .insn s 0x0B, 0, rs2=dst, cfg(rs1=src) -- Start the DMA: src=rs1, dst=rs2, cfg=S-type imm12 sign-extended: length=cfg[15:0] (keep <=255), burst=cfg[7:0], [8]=dst FIXED, [9]=src FIXED; IRQ forced on. Same engine as the DMA registers. */
-/* nrv.wait: .insn s 0x0B, 1, x0, 0(x0) -- Repeats itself until the core's npu_irq input (= DMA DONE & IRQ_EN) is high; interrupts are taken meanwhile (RTL before 25 Dec 2026 blocked them). */
+/* nrv.wait: .insn s 0x0B, 1, x0, 0(x0) -- Repeats itself while a DMA transfer runs; interrupts are taken meanwhile. RTL before 25 Dec 2026 waits for DONE & IRQ_EN and blocks interrupts. */
 /* nrv.swap: .insn s 0x0B, 2, x0, 0(x0) -- Ping-pong swap pulse (core output npu_swap_pulse; not connected at SoC level). */
 /* wfi: 0x10500073 (standard) -- Wait for interrupt (Dec 2026): stops fetch and clock-gates the drained core until |(mip & mie) != 0 (also with mstatus.MIE = 0). If the interrupt is taken, mepc = WFI + 4. PMU.SLEEP_* count the sleeping cycles. */
 #define NRV_DMA_CFG_LEN_Msk      0x0FFu  /**< burst length in words (1..255) */
