@@ -1,24 +1,25 @@
-NeuralRV full test run - 2026-12-25 11:16
+commit f7538e1d4007bbe959f7931d83384bf96bb6f852 (0 uncommitted files)
+NeuralRV full test run - 2026-12-25 11:59
 
 ---- rtl: bash scripts/run_regression.sh
-rtl        PASS  17 passed, 0 failed, 0 skipped  (41s)
+rtl        PASS  17 passed, 0 failed, 0 skipped  (44s)
 ---- cpu: bash -c 'python3' sim/cpu_random/run.py --programs 600; a=$?; 'python3' sim/soc_directed/run.py; b=$?; exit $((a | b))
-cpu        PASS  600 programs, 308707 instructions, 18271 interrupts; 28 of 28 directed cases  (24s)
+cpu        PASS  600 programs, 308707 instructions, 18271 interrupts; 28 of 28 directed cases  (20s)
 ---- sdk: bash sdk/sim/run_all.sh
-sdk        PASS  31 passed, 0 failed (C examples on the RTL)  (339s)
+sdk        PASS  31 passed, 0 failed (C examples on the RTL)  (348s)
            golden check: 24/24 bit-exact, cycles/inference avg 6546 (min 6526, max 6623)
            golden check: 24/24 bit-exact, cycles/inference avg 27702 (min 27693, max 27807)
            avg cycles/inference: 14570721, 1 of 1 clips recognised
            avg cycles/inference: 8080544, 1 of 1 clips recognised
 ---- npu_v2: bash sim/npu_v2/run_all.sh --quick
-npu_v2     PASS  38 / 38 passed  (137s)
+npu_v2     PASS  38 / 38 passed  (142s)
 ---- compiler: python3 compiler/tests/run_all.py
-compiler   PASS  qmath + 7 op-coverage models (ref + NPU-emul, bit-exact)  (20s)
+compiler   PASS  qmath + 7 op-coverage models (ref + NPU-emul, bit-exact)  (21s)
 ---- litex_cfu: bash -c iverilog -g2012 -o '/home/claude/v5/w/wt/cpu/build/test_all/litex_cfu.vvp' litex/sim/tb/tb_nrv_dot4.v litex/rtl/*.v && vvp -n '/home/claude/v5/w/wt/cpu/build/test_all/litex_cfu.vvp'
-litex_cfu  PASS  TEST PASSED (20000 random CFU ops)  (1s)
+litex_cfu  PASS  TEST PASSED (20000 random CFU ops)  (0s)
 ---- litex: bash litex/run_tests.sh
-litex      PASS  litex/run_tests.sh: 23 passed, 0 failed    (131s)
-arduino    PASS  3/3 (compile Blink, SerialEcho; Blink on the RTL)  (31s)
+litex      PASS  litex/run_tests.sh: 23 passed, 0 failed    (129s)
+arduino    PASS  3/3 (compile Blink, SerialEcho; Blink on the RTL)  (27s)
 sync       PASS   register map, interconnect, Arduino copies, ASIC RTL copies up to date  (0s)
 ---- tools: python3 scripts/test_tools.py
 tools      PASS  9 checks (DMEM lanes, MIF updater, energy tools)  (1s)
@@ -28,14 +29,14 @@ vibration  PASS  avg cycles/inference: adaptive 5305414, full 8657263 (2 of 4 wi
 
 | suite | result | detail | time (s) |
 |---|---|---|---:|
-| rtl | PASS | 17 passed, 0 failed, 0 skipped | 41 |
-| cpu | PASS | 600 programs, 308707 instructions, 18271 interrupts; 28 of 28 directed cases | 24 |
-| sdk | PASS | 31 passed, 0 failed (C examples on the RTL) | 339 |
-| npu_v2 | PASS | 38 / 38 passed | 137 |
-| compiler | PASS | qmath + 7 op-coverage models (ref + NPU-emul, bit-exact) | 20 |
-| litex_cfu | PASS | TEST PASSED (20000 random CFU ops) | 1 |
-| litex | PASS | litex/run_tests.sh: 23 passed, 0 failed   | 131 |
-| arduino | PASS | 3/3 (compile Blink, SerialEcho; Blink on the RTL) | 31 |
+| rtl | PASS | 17 passed, 0 failed, 0 skipped | 44 |
+| cpu | PASS | 600 programs, 308707 instructions, 18271 interrupts; 28 of 28 directed cases | 20 |
+| sdk | PASS | 31 passed, 0 failed (C examples on the RTL) | 348 |
+| npu_v2 | PASS | 38 / 38 passed | 142 |
+| compiler | PASS | qmath + 7 op-coverage models (ref + NPU-emul, bit-exact) | 21 |
+| litex_cfu | PASS | TEST PASSED (20000 random CFU ops) | 0 |
+| litex | PASS | litex/run_tests.sh: 23 passed, 0 failed   | 129 |
+| arduino | PASS | 3/3 (compile Blink, SerialEcho; Blink on the RTL) | 27 |
 | sync | PASS |  register map, interconnect, Arduino copies, ASIC RTL copies up to date | 0 |
 | tools | PASS | 9 checks (DMEM lanes, MIF updater, energy tools) | 1 |
 | libnrv | PASS | 6 groups: random nests on 9 hardware models, C and C++ API, nrvcc | 38 |

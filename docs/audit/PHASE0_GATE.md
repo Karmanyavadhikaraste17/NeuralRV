@@ -10,9 +10,23 @@ generate C. No RTOS. Second platform: LiteX/VexRiscv. ASIC: one NPU slice for Ti
 
 ## Build and test state (run by the chief architect, Linux container)
 
-| Suite | v0.5.0 + MRET fix (`phase0/baseline_run.log`) | 0.6.0 candidate (`final_run.log`) | In CI |
+| Suite | v0.5.0 + MRET fix (`phase0/baseline_run.log`) | 0.6.0 candidate (`final_run.log`, commit f7538e1) | In CI |
 |---|---|---|---|
-@@TABLE@@
+| rtl | PASS, 17 passed, 0 failed, 0 skipped, 44 s | PASS, 17 passed, 0 failed, 0 skipped, 44 s | yes |
+| cpu | did not exist | PASS, 600 programs, 308707 instructions, 18271 interrupts; 28 of 28 directed cases, 20 s | yes (new) |
+| sdk | PASS, 29 passed, 0 failed (C examples on the RTL), 401 s | PASS, 31 passed, 0 failed (C examples on the RTL), 348 s | most programs, now with the guard tests |
+| npu_v2 | PASS, 38 / 38 passed, 191 s | PASS, 38 / 38 passed, 142 s | yes |
+| compiler | PASS, qmath + 5 op-coverage models (ref + NPU-emul, bit-exact), 26 s | PASS, qmath + 7 op-coverage models (ref + NPU-emul, bit-exact), 21 s | yes |
+| litex_cfu | PASS, TEST PASSED (20000 random CFU ops), 1 s | PASS, TEST PASSED (20000 random CFU ops), 0 s | yes |
+| litex | PASS, litex/run_tests.sh: 23 passed, 0 failed, 252 s | PASS, litex/run_tests.sh: 23 passed, 0 failed, 129 s | no: LiteX not installed |
+| arduino | PASS, 3/3 (compile Blink, SerialEcho; Blink on the RTL), 49 s | PASS, 3/3 (compile Blink, SerialEcho; Blink on the RTL), 27 s | no: arduino-cli not installed |
+| sync | PASS, register map, NPU v2 header copy, Arduino SDK copy up to date, 1 s | PASS, register map, interconnect, Arduino copies, ASIC RTL copies up to date, 0 s | yes |
+| tools | PASS, 9 checks (DMEM lanes, MIF updater, energy tools), 0 s | PASS, 9 checks (DMEM lanes, MIF updater, energy tools), 1 s | yes |
+| libnrv | PASS, 6 groups: random nests on 9 hardware models, C and C++ API, nrvcc, 49 s | PASS, 6 groups: random nests on 9 hardware models, C and C++ API, nrvcc, 38 s | yes |
+| vibration | PASS, avg cycles/inference: adaptive 5326732, full 8683479 (2 of 4 windows exit early), 78 s | PASS, avg cycles/inference: adaptive 5305414, full 8657263 (2 of 4 windows exit early), 62 s | no (`--long`) |
+
+The Arduino suite of the second run compiled an older copy of the core (a path in the test configuration of this container). Blink, SerialEcho and both NRV
+sketches were compiled again with the new core, and Blink ran on the RTL: pass.
 
 Not run by anyone in this review: Quartus, LibreLane, a board, GitHub Actions, Windows, training.
 
@@ -22,7 +36,7 @@ Not run by anyone in this review: Quartus, LibreLane, a board, GitHub Actions, W
 138 grouped claims (`phase0/17-claims-papers.md`): 42 supported by raw data or code, 70 weakly supported, 5 unsupported, 21 contradicted.
 
 ## Found
-Register: `FINDINGS.md`. P0: **3**, all fixed. P1: 11 fixed, 17 open. P2: 3 fixed, 11 open.
+Register: `FINDINGS.md`. P0: **3**, all fixed. P1: 11 fixed, 17 open. P2: 3 fixed, 12 open.
 
 * CPU-1: the instruction behind MRET was executed.
 * CPU-2: an access in front of a division was repeated on the bus.
@@ -34,7 +48,9 @@ See the first table of `FINDINGS.md`. New permanent tests: `sim/cpu_random`, `si
 
 ## Red Team
 Report `phase0/18-red-team.md`, unedited. It confirmed both faults that were still open then, found LIB-3, which nobody else saw, and overturned two readings of the
-specialists. It has **not** yet reviewed the fixes made after it; that is Phase 6.
+specialists. Its second round (`REDTEAM_FIXES.md`) attacked the fixes: about 9,300 random programs on the full SoC with 0 mismatches, one more hang (`npu.wait`
+after a libnrv transfer), two faults in my translator fix, and a status page that told the student to load a faulty bitstream. All are corrected.
+Verdict: **the RTL may be compiled for the board, at 25 MHz first.** The corrections made after that verdict have passed the suites but no third review.
 
 ## Decisions needed from the owner
 
@@ -47,4 +63,4 @@ specialists. It has **not** yet reviewed the fixes made after it; that is Phase 
 | 5 | Author name | `NOTICE` says Manav Sharma, a document in `docs/history` says Manav Patel | Confirm, then correct |
 
 ## Next
-Phase 4 (coverage, compliance suite, asserted AXI rules) and the design notes for NPU-1 and CPU-5. Phase 5 (`PROSPECTUS.md`) after decisions 1 to 4.
+Phase 4 (coverage, compliance suite, asserted AXI rules) and the design notes for NPU-1 and CPU-5. `PROSPECTUS.md` is a draft until decisions 1 to 4 are taken.
