@@ -82,6 +82,19 @@ int main(void)
 
 #if PART == 1
 
+    /* the UART handler is the only one for UART, NPU and DMA: a finished array job must not interrupt for ever */
+    nrv_uart_rx_irq_enable();
+    nrv_irq_ext_enable(NRV_IRQ_SRC_UART | NRV_IRQ_SRC_NPU);
+    uint32_t before = nrv_irq_count;
+    NRV_VMM_REG(NRV_KT) = 1;
+    NRV_VMM_REG(NRV_CTRL) = NRV_CTRL_START | NRV_CTRL_CLEAR_ACC | NRV_CTRL_IRQ_EN;
+    nrv_delay_us(200);
+    uint32_t taken = nrv_irq_count - before;
+    nrv_print("array interrupts with the UART handler "); nrv_print_u32(taken, 1); nrv_print("\n");
+    bad += taken != 1;
+    NRV_VMM_REG(NRV_CTRL) = 0;
+    nrv_uart_rx_irq_disable();
+
     nrv_timer_periodic(20, again);
     uint32_t t0 = nrv_micros();
     while (calls < 6 && nrv_micros() - t0 < 5000) { }
