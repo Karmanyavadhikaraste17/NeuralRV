@@ -17,7 +17,7 @@ stale = []
 
 
 def compare(fresh, old, how):
-    names = {p.relative_to(fresh) for p in fresh.rglob("*") if p.is_file()} | {p.relative_to(old) for p in old.rglob("*") if p.is_file()}
+    names = {p.relative_to(d) for d in (fresh, old) for p in d.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
     for n in sorted(names):
         a, b = fresh / n, old / n
         if not a.exists() or not b.exists() or a.read_bytes().replace(b"\r\n", b"\n") != b.read_bytes().replace(b"\r\n", b"\n"):
