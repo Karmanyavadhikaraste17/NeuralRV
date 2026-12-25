@@ -8,7 +8,7 @@
   "cpus": 20
  },
  "args": {
-  "data_dir": "C:\\Users\\manav\\speech_commands_v0.02",
+  "data_dir": "<home>/speech_commands_v0.02",
   "epochs": 30,
   "quick": false,
   "workers": 19,
