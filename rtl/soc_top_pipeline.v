@@ -558,7 +558,7 @@ module soc_top_pipeline #(
     // -------------------------------------------------------------------------
     // Level 1: CPU Data Bus Arbiter (u_cpu_arbiter)
     // Arbitrates between CPU0 data master (Port M0) and CPU1 data master (Port M1)
-    // using fair round-robin scheduling. The winning request is output as CPU_ARB_*
+    // with fixed priority (DMA, then hart 1, then hart 0). The winning request is output as CPU_ARB_*
     // for presentation to the Level 2 main arbiter. Ports M2 and M3 are tied off.
     // -------------------------------------------------------------------------
     axi4_arbiter #(.ID_WIDTH(ID_WIDTH)) u_cpu_arbiter (

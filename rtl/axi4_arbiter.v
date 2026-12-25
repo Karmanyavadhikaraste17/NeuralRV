@@ -205,22 +205,31 @@ module axi4_arbiter #(
                           M2_AWVALID ? 2'd2 :
                           M1_AWVALID ? 2'd1 : 2'd0;
 
+    // FIX (25 Dec 2026): an address that the slave has not accepted yet belongs to its master until it is
+    // accepted (AXI4 A3.2.1). The grant used to follow the priorities in every cycle: when the DMA raised
+    // AWVALID/ARVALID one cycle after the CPU, the CPU's address was withdrawn, and slaves that had already
+    // latched it (timer, UART, PMU) never answered. The CPU then hung for ever, for example with a timer tick
+    // during a libnrv DMA. Test: sim/soc_directed (access_during_dma), sdk/examples/irq_stress.
+    reg        wr_pend;    // address offered, READY still outstanding: keep wr_owner
+
     // Active write master selector: hold granted owner during transaction
-    wire [1:0] sel_wr = wr_busy ? wr_owner : wr_grant;
+    wire [1:0] sel_wr = (wr_busy || wr_pend) ? wr_owner : wr_grant;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             wr_busy    <= 1'b0;
+            wr_pend    <= 1'b0;
             wr_owner   <= 2'b00;
             wr_aw_done <= 1'b0;
             wr_w_done  <= 1'b0;
         end else begin
             if (!wr_busy) begin
                 // Lock ownership when any master asserts AWVALID and downstream slave accepts
-                if ((M3_AWVALID || M2_AWVALID || M1_AWVALID || M0_AWVALID) && S_AWREADY) begin
-                    wr_busy    <= 1'b1;
-                    wr_owner   <= wr_grant;
-                    wr_aw_done <= 1'b1;
+                if (S_AWVALID) begin
+                    wr_owner   <= sel_wr;
+                    wr_pend    <= !S_AWREADY;
+                    wr_busy    <= S_AWREADY;
+                    wr_aw_done <= S_AWREADY;
                     wr_w_done  <= 1'b0;
                 end
             end else begin
@@ -295,19 +304,23 @@ module axi4_arbiter #(
                           M2_ARVALID ? 2'd2 :
                           M1_ARVALID ? 2'd1 : 2'd0;
 
+    reg        rd_pend;    // address offered, READY still outstanding: keep rd_owner (see wr_pend)
+
     // Active read master selector: hold granted owner during transaction
-    wire [1:0] sel_rd = rd_busy ? rd_owner : rd_grant;
+    wire [1:0] sel_rd = (rd_busy || rd_pend) ? rd_owner : rd_grant;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             rd_busy  <= 1'b0;
+            rd_pend  <= 1'b0;
             rd_owner <= 2'b00;
         end else begin
             if (!rd_busy) begin
                 // Lock ownership when any master asserts ARVALID and downstream slave accepts
-                if ((M3_ARVALID || M2_ARVALID || M1_ARVALID || M0_ARVALID) && S_ARREADY) begin
-                    rd_busy  <= 1'b1;
-                    rd_owner <= rd_grant;
+                if (S_ARVALID) begin
+                    rd_owner <= sel_rd;
+                    rd_pend  <= !S_ARREADY;
+                    rd_busy  <= S_ARREADY;
                 end
             end else begin
                 // Release lock when final read burst beat (RLAST & RVALID & RREADY) completes
