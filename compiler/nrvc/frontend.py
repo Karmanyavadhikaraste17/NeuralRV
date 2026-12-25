@@ -90,6 +90,12 @@ def _pads(node, nd, in_hw, k, stride, dil):
     return (pads[0], pads[1], pads[2], pads[3])
 
 
+def not_after_activation(prod, name, what):
+    """An activation is already fused into prod: what follows acts on the clamped value and cannot be folded in front."""
+    if tuple(prod.clamp) != (-np.inf, np.inf):
+        raise NotImplementedError(f"{name}: {what} after an activation; put it before the activation")
+
+
 def load_onnx(path):
     model = onnx.load(path)
     try:
@@ -99,13 +105,15 @@ def load_onnx(path):
     g = model.graph
     inits = {i.name: numpy_helper.to_array(i).astype(np.float64) if numpy_helper.to_array(i).dtype.kind == "f"
              else numpy_helper.to_array(i) for i in g.initializer}
-    vshape = {}
+    vshape, dynamic, shape_only = {}, set(), set()
     for vi in list(g.value_info) + list(g.input) + list(g.output):
         tt = vi.type.tensor_type
         if tt.HasField("shape"):
             dims = []
             for d in tt.shape.dim:
                 dims.append(d.dim_value if d.HasField("dim_value") else 1)
+                if dims[-1] == 1 and not d.HasField("dim_value") and len(dims) > 1:
+                    dynamic.add(vi.name)
             vshape[vi.name] = dims
 
     G = Graph()
@@ -113,6 +121,8 @@ def load_onnx(path):
     if len(real_inputs) != 1:
         raise NotImplementedError("exactly one graph input supported")
     inp = real_inputs[0].name
+    if inp in dynamic:
+        raise NotImplementedError(f"input {inp} has a dynamic size (only the batch size may be): export with fixed shapes")
     G.inputs = [inp]
     G.onnx_input_shape = vshape[inp]
     G.shapes[inp] = _cl_shape(vshape[inp])
@@ -148,10 +158,14 @@ def load_onnx(path):
         if op in ("Shape",):
             # torch x.view(x.size(0), -1) pattern: shape arithmetic only feeds a Reshape (batch=1)
             inits[outs[0]] = np.array(vshape.get(x, [1, 1]), dtype=np.int64)
+            shape_only.add(outs[0])
             continue
         if op in ("Gather", "Unsqueeze", "Concat", "Cast") and all((y in inits) for y in ins if y):
             inits[outs[0]] = np.array([1, -1], dtype=np.int64)
+            shape_only.add(outs[0])
             continue
+        if op != "Reshape" and any(y in shape_only for y in ins):
+            raise NotImplementedError(f"{name}: {op} uses a constant computed by Gather/Concat/Unsqueeze/Cast; fold constants before export")
         in_shape = G.shapes.get(x)
         if op == "Conv":
             W = inits[ins[1]].astype(np.float64)
@@ -215,6 +229,7 @@ def load_onnx(path):
             prod = G.producer(x)
             if prod is None or prod.op not in ("conv", "dwconv", "fc") or ncons(x) != 1:
                 raise NotImplementedError(f"{name}: BatchNorm not foldable")
+            not_after_activation(prod, name, "BatchNorm")
             f = scale / np.sqrt(var + eps)
             prod.attrs["W"] = prod.attrs["W"] * f.reshape((-1,) + (1,) * (prod.attrs["W"].ndim - 1))
             prod.attrs["b"] = (prod.attrs["b"] - mean) * f + bias
@@ -225,6 +240,8 @@ def load_onnx(path):
             consts = [t for t in ins if t in inits]
             acts = [t for t in ins if t not in inits]
             if len(acts) == 2:
+                if G.shapes[acts[0]] != G.shapes[acts[1]]:
+                    raise NotImplementedError(f"{name}: Add of different shapes {G.shapes[acts[0]]} and {G.shapes[acts[1]]}")
                 G.nodes.append(Node("add", name, acts, outs))
                 G.shapes[outs[0]] = G.shapes[acts[0]]
                 G.perm[outs[0]] = G.perm.get(acts[0])
@@ -232,7 +249,14 @@ def load_onnx(path):
                 prod = G.producer(acts[0])
                 if prod is None or prod.op not in ("fc", "conv", "dwconv") or ncons(acts[0]) != 1:
                     raise NotImplementedError(f"{name}: Add with constant not foldable")
-                c = inits[consts[0]].astype(np.float64).ravel()
+                not_after_activation(prod, name, "Add with a constant")
+                c = inits[consts[0]].astype(np.float64)
+                H, Wd, O = G.shapes[acts[0]]
+                rank = len(vshape.get(acts[0], [0] * 4)) - 1          # without the batch dimension
+                per_channel = (1,) * (c.ndim - rank) + (O,) + (1,) * (rank - 1)
+                if c.size != 1 and c.shape != per_channel:
+                    raise NotImplementedError(f"{name}: Add constant of shape {c.shape}; only one value, or one per channel")
+                c = c.ravel()
                 prod.attrs["b"] = prod.attrs["b"] + (c if c.size > 1 else c[0])
                 prod.outputs = [outs[0]]
                 G.shapes[outs[0]] = G.shapes.pop(acts[0])
@@ -271,6 +295,8 @@ def load_onnx(path):
             if _attr(n, "ceil_mode", 0):
                 raise NotImplementedError("pool ceil_mode=1")
             cip = int(op == "AveragePool" and _attr(n, "count_include_pad", 0) and any(_attr(n, "pads", [0])))
+            if any(d != 1 for d in _attr(n, "dilations", [1])):
+                raise NotImplementedError(f"{name}: pool dilations")
             H, Wd, C = in_shape
             in_hw = [Wd] if nd == 1 else [H, Wd]
             pads = _pads(n, nd, in_hw, k, stride, [1] * nd)
@@ -329,6 +355,8 @@ def load_onnx(path):
             # mark that x is now viewed flat
             G.attrs_flat = getattr(G, "attrs_flat", set()) | {x}
         elif op == "Softmax":
+            if in_shape[0] * in_shape[1] != 1:
+                raise NotImplementedError(f"{name}: Softmax over a feature map (only over the values of one position)")
             G.nodes.append(Node("softmax", name, [x], outs))
             G.shapes[outs[0]] = in_shape
         elif op == "ArgMax":

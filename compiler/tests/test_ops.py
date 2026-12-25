@@ -89,7 +89,7 @@ def export(model, shape, path, outs=("out",)):
                       opset_version=13, dynamo=False)
 
 
-def run_case(name, model, shape, tmp, n=200, int4=(), early=None, outs=("out",)):
+def run_case(name, model, shape, tmp, n=200, int4=(), early=None, outs=("out",), min_snr=25.0):
     path = os.path.join(tmp, f"{name}.onnx")
     export(model, shape, path, outs)
     rng = np.random.default_rng(1)
@@ -120,7 +120,61 @@ def run_case(name, model, shape, tmp, n=200, int4=(), early=None, outs=("out",))
     snr = 10 * np.log10(snr_num / max(snr_den, 1e-12))
     print(f"  {name:8s} ref {res['ref'][0]}/{res['ref'][1]}  npu-emul {res['npu'][0]}/{res['npu'][1]}  "
           f"top1 agree float/int8 {agree}/100  output SNR {snr:.1f} dB  arena {r['plan']['arena']} B")
-    return res["ref"][0] == res["ref"][1] and res["npu"][0] == res["npu"][1]
+    if snr < min_snr:                                   # C == golden does not show that both are right
+        print(f"   FAIL {name}: output SNR {snr:.1f} dB, at least {min_snr} dB expected")
+    return res["ref"][0] == res["ref"][1] and res["npu"][0] == res["npu"][1] and snr >= min_snr
+
+
+class Padded(nn.Module):                                # averages that count the padding, on data with a zero point
+    def __init__(self, include):
+        super().__init__()
+        self.c = nn.Conv2d(2, 6, 3, padding=1)
+        self.p = nn.AvgPool2d(3, stride=2, padding=1, count_include_pad=include)
+        self.f = nn.Linear(6 * 4 * 4, 5)
+
+    def forward(self, x):
+        return self.f(torch.flatten(self.p(torch.relu(self.c(x))), 1))
+
+
+class Refused(nn.Module):
+    def __init__(self, kind):
+        super().__init__()
+        self.kind, self.c, self.bn = kind, nn.Conv2d(2, 6, 3, padding=1), nn.BatchNorm2d(6)
+        self.k = nn.Parameter(torch.randn(6, 1, 1))
+        self.row = nn.Parameter(torch.randn(1, 1, 8))
+
+    def forward(self, x):
+        y = torch.relu(self.c(x))
+        if self.kind == "BatchNorm after Relu": y = self.bn(y)
+        elif self.kind == "Add constant after Relu": y = y + self.k
+        elif self.kind == "Add constant per column": y = self.c(x) + self.row
+        elif self.kind == "Add with broadcast": y = y + y.mean(dim=(2, 3), keepdim=True)
+        elif self.kind == "Softmax over a map": y = torch.softmax(y, dim=1)
+        elif self.kind == "MaxPool dilation": y = nn.functional.max_pool2d(y, 2, stride=1, dilation=2)
+        return y
+
+
+REFUSED = ["BatchNorm after Relu", "Add constant after Relu", "Add constant per column", "Add with broadcast", "Softmax over a map",
+           "MaxPool dilation"]
+
+
+def run_refused(tmp):
+    ok = True
+    for kind in REFUSED:
+        path = os.path.join(tmp, "refused.onnx")
+        torch.manual_seed(1)
+        m = Refused(kind)
+        with torch.no_grad():
+            m.bn.running_mean += 0.5
+        export(m, (2, 8, 8), path)
+        try:
+            compile_model(path, np.random.default_rng(0).standard_normal((16, 2, 8, 8)).astype(np.float32),
+                          os.path.join(tmp, "refused"), name="refused", verbose=False)
+            print(f"   FAIL {kind}: accepted")
+            ok = False
+        except NotImplementedError as e:
+            print(f"  refused as it should be: {kind} ({e})")
+    return ok
 
 
 def main():
@@ -132,6 +186,9 @@ def main():
     ok &= run_case("cnn2d", CNN2D(), (1, 20, 10), tmp)
     m = EE1D()
     ok &= run_case("ee1d", m, (1, 64), tmp, early=("exit", 10), outs=("out", "exit"))
+    ok &= run_case("avgpool_pad", Padded(True), (2, 8, 8), tmp)
+    ok &= run_case("avgpool_nopad", Padded(False), (2, 8, 8), tmp)
+    ok &= run_refused(tmp)
     print("ALL PASS" if ok else "SOME FAILED")
     return 0 if ok else 1
 

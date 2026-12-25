@@ -81,7 +81,7 @@ typedef struct {
     uint16_t in_h, in_w, c;
     uint16_t out_h, out_w;
     uint16_t k_h, k_w, s_h, s_w, pad_t, pad_l;
-    uint16_t count_pad;   /* avgpool: 1 = divide by k_h*k_w (ONNX count_include_pad) */
+    uint16_t count_pad;   /* avgpool: 0, or 1 | (zero point & 0xFF) << 8 = padding counts (ONNX count_include_pad) */
 } nrv_pool_geo_t;
 
 typedef struct {

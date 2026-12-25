@@ -75,7 +75,8 @@ def run_op(op, env, tensors):
         mp = _pad(np.ones_like(x), op["pad"], 0)
         s = _windows(xp, op["kh"], op["kw"], op["sh"], op["sw"], 1, 1, OH, OW).sum(axis=(2, 3))
         cnt = _windows(mp, op["kh"], op["kw"], op["sh"], op["sw"], 1, 1, OH, OW).sum(axis=(2, 3))
-        if op.get("cip"):
+        if op.get("cip"):                                       # padding is the number 0 = the zero point
+            s = s + (op["kh"] * op["kw"] - cnt) * tensors[op["inputs"][0]]["zp"]
             cnt = np.full_like(cnt, op["kh"] * op["kw"])
         return np.clip(qmath.round_div_away(s, cnt), -128, 127)
     if kind == "relu":
@@ -294,7 +295,8 @@ def run_op_batch(op, env, tensors, W_override=None):
         mp = _bpad(np.ones_like(x), op["pad"], 0)
         s = _batch_windows(xp, op["kh"], op["kw"], op["sh"], op["sw"], 1, 1, OH, OW).sum(axis=(3, 4))
         cnt = _batch_windows(mp, op["kh"], op["kw"], op["sh"], op["sw"], 1, 1, OH, OW).sum(axis=(3, 4))
-        if op.get("cip"):
+        if op.get("cip"):                                       # padding is the number 0 = the zero point
+            s = s + (op["kh"] * op["kw"] - cnt) * tensors[op["inputs"][0]]["zp"]
             cnt = np.full_like(cnt, op["kh"] * op["kw"])
         return np.clip(qmath.round_div_away(s, cnt), -128, 127)
     if kind == "relu":

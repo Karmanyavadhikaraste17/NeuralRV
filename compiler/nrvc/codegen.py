@@ -108,8 +108,9 @@ def generate(Q, plan, name=None, banner=""):
                 lines["plain"] = [f"    {fn}({ptr(x)}, &{p}_G, {p}_W, {op['wbits']}, {p}_B, &{p}_Q, {ptr(y)}, {col});"]
         elif kind in ("maxpool", "avgpool"):
             pt, pl, pb, pr = op["pad"]
+            cip = 1 | (Q.tensors[x]["zp"] & 0xFF) << 8 if op["cip"] else 0
             data.append(f"static const nrv_pool_geo_t {p}_G = {{ {ish[0]}, {ish[1]}, {ish[2]}, {osh[0]}, {osh[1]}, "
-                        f"{op['kh']}, {op['kw']}, {op['sh']}, {op['sw']}, {pt}, {pl}, {op['cip']} }};\n")
+                        f"{op['kh']}, {op['kw']}, {op['sh']}, {op['sw']}, {pt}, {pl}, {cip} }};\n")
             lines["plain"] = [f"    nrv_{kind}_s8({ptr(x)}, &{p}_G, {ptr(y)});"]
         elif kind == "relu":
             n = Q.size(y)

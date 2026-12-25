@@ -308,7 +308,11 @@ void nrv_avgpool_s8(const int8_t *x, const nrv_pool_geo_t *g, int8_t *y)
                         n++;
                     }
                 }
-                if (g->count_pad) n = g->k_h * g->k_w;
+                if (g->count_pad) {                    /* padding is the number 0, stored as the zero point */
+                    const int all = g->k_h * g->k_w;
+                    s += (all - n) * (int8_t)(g->count_pad >> 8);
+                    n = all;
+                }
                 int32_t a = s >= 0 ? (s + n / 2) / n : (s - n / 2) / n;
                 if (a < -128) a = -128;
                 if (a > 127) a = 127;
