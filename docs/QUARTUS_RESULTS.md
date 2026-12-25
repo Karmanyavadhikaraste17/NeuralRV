@@ -1,5 +1,8 @@
 # Measured Quartus results (student's PC)
 
+> **Runs 1 to 7 contain RTL with serious CPU and bus faults, fixed on 25 Dec 2026 (`RTL_FIXES.md` section G).** Use them as area and timing
+> references only, never on a board. "50 MHz supported" must be confirmed again: the margin was 1.7 to 2.5 ns.
+
 Quartus Prime 24.1 Lite, Cyclone IV E EP4CE115F29C7 (Terasic DE2-115), top `fpga_top_pipeline`.
 Compiled on the student's PC (19–20 Dec 2026) with the M9K fixes for `data_mem.v` (4 byte-lane banks under
 `NEURALRV_QUARTUS_BRAM`) and `npu_local_ram.v` (unconditional synchronous read). All seven runs finished

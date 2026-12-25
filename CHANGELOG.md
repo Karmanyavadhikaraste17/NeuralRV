@@ -11,7 +11,8 @@ A hostile review of v0.5.0 (`docs/audit/`) found faults that all green test suit
 * **The CPU could hang for ever when it accessed timer, UART or PMU during a DMA** (a 1 ms tick together with libnrv was enough).
 * **A store, load or `npu.start` directly in front of a division was repeated** (one UART character came out five times).
 * **The instruction behind MRET was executed after every trap return** and destroyed `t0`.
-* `npu.wait` blocked interrupts, hung without a DMA, and fell through on a second transfer.
+* `npu.wait` blocked interrupts, hung without a DMA or after a transfer without interrupt enable, and fell through on a second transfer.
+  It now waits while the DMA is busy.
 * DMA settings (LENGTH different from CONFIG), bursts to peripherals, stores to placeholder slaves and a DMA soft reset could block the bus.
   Bus errors now set DMA STATUS flags.
 * An interrupt in the same cycle as MRET was lost; EBREAK reported cause 11; `minstret` over-counted around MUL and DIV and missed MRET.
@@ -19,7 +20,7 @@ A hostile review of v0.5.0 (`docs/audit/`) found faults that all green test suit
 ### Fixed: software
 * `nrvcc`: a repeat loop inside a marked nest multiplied the results.
 * `libnrv`: wrong results with status 0 when the DMA was busy, when the program wrote the weight memory, or after `nrv_fmat_init` on a reused buffer.
-* `nrvc`: padded AveragePool; forms that cannot be compiled correctly are now refused with a reason.
+* `nrvc`: padded AveragePool, ArgMax above 128 values; forms that cannot be compiled correctly are now refused with a reason.
 * Handlers that restart a timer no longer nest without end. CMake builds every example.
 
 ### Added

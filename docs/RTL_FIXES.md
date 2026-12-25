@@ -127,7 +127,8 @@ legacy NPU and DMA need full-word writes, no coherence.
 | G7 | `axi4_dma.v`, `axi4_interconnect.v` | LENGTH different from CONFIG[7:0], bursts to register slaves, or SOFT_RESET blocked the bus. | Burst length = LENGTH; DECERR for such bursts; error flags; reset inside the normal state machine. | `sim/soc_directed` dma_config |
 
 Not affected: the LiteX/VexRiscv builds and the ASIC slice (no CPU). **Affected: every Quartus bitstream compiled before this
-round.** Published cycle and accuracy numbers do not change: no published program contains the patterns.
+round.** No published result was wrong because of these faults: no published program contains the patterns. Cycle counts moved by a
+few percent, and every instruction count taken from `minstret` before is too high.
 
 Not edited (engineer A's area), reported: `rtl/npu_v2/nrv_sram_bw.v` uses the same
 "wide array + byte-slice writes in a loop" style as the old `data_mem.v`, but as a simple

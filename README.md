@@ -43,8 +43,8 @@ The project consists of eight modules with small interfaces that can be read, te
 
 The hardware research contribution is the **NPU v2.1 adaptive vector-matrix unit**. It computes a layer with 4-bit
 weights first and can add the remaining 4 bits later: the weights are split into planes, `w = 16·hi + lo`, and the
-second pass reuses the sums of the first. The escalated layer is **bit-identical to a standard INT8 (W8A8) layer**
-(arithmetic proven, RTL checked in simulation). A hardware unit can take the decision to stop, escalate or skip from the
+second pass reuses the sums of the first. The escalated layer is **bit-identical to an INT8 (W8A8) layer** with
+weights in -119..119 (arithmetic proven, RTL checked in simulation). A hardware unit can take the decision to stop, escalate or skip from the
 top-1/top-2 margin and an energy level; `sdk/examples/vmm_adaptive_demo` uses it. **In networks compiled by `nrvc` the
 decision is made once per inference, in software, at the network output**, and partial sums are reused in the first bit-plane layer.
 
@@ -119,7 +119,9 @@ The trained DS-CNN-32 runs on the RISC-V RTL in simulation with every logit bit-
 | SoC + legacy NPU + WFI/PMU | 16,089 (14 %) | 115 | 57.0 MHz | **50 MHz** (+2.46 ns slack) |
 | SoC + NPU v2.1 | 23,402 (20 %) | 122 | 42.0 MHz | 25 MHz (+11.97 ns slack) |
 
-All seven Quartus runs: [`docs/QUARTUS_RESULTS.md`](docs/QUARTUS_RESULTS.md).
+**These figures describe the RTL before the fixes of 25 Dec 2026** (CPU, arbiter, DMA). It must be compiled again before
+it goes on a board; older bitstreams contain faults that hang the CPU ([`docs/RTL_FIXES.md`](docs/RTL_FIXES.md), section G).
+All seven runs: [`docs/QUARTUS_RESULTS.md`](docs/QUARTUS_RESULTS.md).
 
 ### ASIC slice and coupling study
 
@@ -214,7 +216,7 @@ Open `synth/NeuralRV_DE2_115.qpf` in Quartus Prime Lite 24.1 and follow
 | Area | Status |
 |---|---|
 | RTL, SDK, compiler, LiteX platform | Verified in simulation; all test suites pass |
-| FPGA fit and timing | Measured in Quartus (seven configurations) |
+| FPGA fit and timing | Measured in Quartus for older RTL (seven configurations); to be repeated |
 | Keyword spotting and CWRU accuracy | Measured on real datasets |
 | Energy per inference | **Estimated** (post-layout per-MAC energy, PowerPlay vectorless) |
 | Board bring-up and INA226 power measurement | Planned (kit and method ready: [`docs/ENERGY_METHOD.md`](docs/ENERGY_METHOD.md)) |
