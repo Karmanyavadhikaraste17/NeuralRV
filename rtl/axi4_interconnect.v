@@ -159,8 +159,14 @@ module axi4_interconnect #(
         end
     endfunction
 
-    wire [3:0] aw_target = decode_addr(M_AWADDR);
-    wire [3:0] ar_target = decode_addr(M_ARADDR);
+    // Slaves with a register port accept single beats only: a burst to them goes to the DECERR responder
+    // (25 Dec 2026; it used to block the bus for ever). Test: sim/soc_directed (dma_config).
+    localparam [15:0] SINGLE_BEAT_W = 16'h7F6E;
+    localparam [15:0] SINGLE_BEAT_R = 16'h7F2E;
+    wire [3:0] aw_dec    = decode_addr(M_AWADDR);
+    wire [3:0] ar_dec    = decode_addr(M_ARADDR);
+    wire [3:0] aw_target = (M_AWLEN != 8'd0 && SINGLE_BEAT_W[aw_dec]) ? 4'd15 : aw_dec;
+    wire [3:0] ar_target = (M_ARLEN != 8'd0 && SINGLE_BEAT_R[ar_dec]) ? 4'd15 : ar_dec;
 
     // -------------------------------------------------------------------------
     // Write route tracking (AW -> W -> B)

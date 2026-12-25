@@ -23,7 +23,7 @@ disagree, this file and the RTL win.
 | S5 | `0x8000_4000` | `0x8000_4FFF` | 4 KB | 8-digit 7-segment driver | Working (sim) |
 | S14 | `0x8000_5000` | `0x8000_5FFF` | 4 KB | Power-management unit (`axi4_pmu_slave`) | Working (**new**, Dec 2026, sim) |
 | S13 | `0x8000_6000` | `0x8000_6FFF` | 4 KB | DMA configuration registers | Working (**new**: this port used to be tied off, so `soc.h DMA_*` hit nothing) |
-| S8 | `0x9000_0000` | `0x9FFF_FFFF` | 256 MB | "L2 cache MESI" | **STUB**: completes handshakes, reads return `0xDEADBEEF` |
+| S8 | `0x9000_0000` | `0x9FFF_FFFF` | 256 MB | "L2 cache MESI" | **STUB**: accepts single accesses, reads return `0xDEADBEEF` |
 | S9 | `0xA000_0000` | `0xA000_0FFF` | 4 KB | SD/MMC | **STUB** (`0xDEADBEEF`) |
 | S10 | `0xB000_0000` | `0xB000_0FFF` | 4 KB | Ethernet MAC | **STUB** (`0xDEADBEEF`) |
 | S11 | `0xC000_0000` | `0xC000_0FFF` | 4 KB | SPI/QSPI | **STUB** (`0xDEADBEEF`) |
@@ -178,18 +178,19 @@ enable never hangs the bus. Never gate a block while it computes.
 ### DMA (S13, `0x8000_6000`) - `rtl/axi4_dma.v`
 | Off | Name | Notes |
 |---|---|---|
-| 0x00 | CTRL | b0 START (self-clears), b1 IRQ_EN, b2 SOFT_RESET |
-| 0x04 | STATUS | b0 BUSY, b1 DONE (W1C), b2/b3 error flags (never set: errors are not detected yet) |
+| 0x00 | CTRL | b0 START (self-clears), b1 IRQ_EN, b2 SOFT_RESET (clears the registers; ignored while BUSY) |
+| 0x04 | STATUS | b0 BUSY, b1 DONE (W1C), b2 read / b3 write got a bus error (W1C, cleared by the next start; since 25 Dec 2026) |
 | 0x08 | SRC | byte address, word aligned |
 | 0x0C | DST | byte address, word aligned |
 | 0x10 | LENGTH | words per row, **1..255** |
 | 0x14 | STRIDE | stored, **unused** by the engine |
-| 0x18 | CONFIG | b[7:0] AXI burst length; **must equal LENGTH**; b8 write FIXED, b9 read FIXED |
+| 0x18 | CONFIG | b8 write FIXED, b9 read FIXED. b[7:0] (burst length) is ignored since 25 Dec 2026; older bitstreams need it **equal to LENGTH** or the bus blocks |
 | 0x1C | SRC_STRIDE | bytes added to SRC between rows |
 | 0x20 | DST_STRIDE | bytes added to DST between rows |
 | 0x24 | ROW_COUNT | 0 or 1 = single row |
 
-Configuration writes are ignored while BUSY. `dma_irq = DONE & IRQ_EN` drives
+Configuration writes are ignored while BUSY. Memory, the NPU buffers and SDRAM take bursts; every other slave
+takes single words only, and a DMA row of 2 or more words to it ends with DECERR and an error flag. `dma_irq = DONE & IRQ_EN` drives
 the CPUs' `npu_irq` input, which is what the custom `npu.wait` instruction
 waits on.
 
@@ -206,7 +207,7 @@ wakes when `mip & mie != 0` (also with `mstatus.MIE = 0`); the interrupt, if tak
 mepc = WFI + 4. `mcycle` keeps counting during sleep. Interrupt sources: MEIP = interrupt
 block at TIMER+0x100 (UART RX, NPU done, DMA done), MTIP = timer. Interrupts
 are precise (taken only when EX holds a valid, non-stalled instruction; mepc =
-that instruction). Synchronous exceptions: ecall (mcause 11) and illegal
+that instruction). Synchronous exceptions: ecall (mcause 11), ebreak (3) and illegal
 instruction (mcause 2: unknown major opcode or 16-bit encoding).
 
 ## 6. Custom instruction (opcode `0001011`, custom-0)

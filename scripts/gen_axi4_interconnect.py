@@ -41,6 +41,10 @@ SLAVES = [
 ]
 N = len(SLAVES)
 ERR = 15
+# Register blocks that take one beat per transaction. A burst to them used to block the bus for ever; it now gets
+# DECERR. USB (6) lies in the cached region, so its line fills (read bursts) must still pass.
+SINGLE_BEAT_W = [1, 2, 3, 5, 6, 8, 9, 10, 11, 12, 13, 14]
+SINGLE_BEAT_R = [i for i in SINGLE_BEAT_W if i != 6]
 
 
 def ports(i, last):
@@ -65,7 +69,10 @@ def mux(name, sel, sig, default, width=None):
 
 
 def main():
-    out = sys.argv[1] if len(sys.argv) > 1 else "rtl/axi4_interconnect.v"
+    args = [a for a in sys.argv[1:] if not a.startswith("-")]
+    if len(args) != len(sys.argv) - 1:
+        sys.exit(__doc__)
+    out = args[0] if args else "rtl/axi4_interconnect.v"
     mm = "\n".join(
         f"//                - Slave {i:<2}: {n:<30} (0x{b:08X} - 0x{b + sz - 1:08X})"
         for (i, n, b, sz, _) in SLAVES)
@@ -116,8 +123,14 @@ module axi4_interconnect #(
         end
     endfunction
 
-    wire [3:0] aw_target = decode_addr(M_AWADDR);
-    wire [3:0] ar_target = decode_addr(M_ARADDR);
+    // Slaves with a register port accept single beats only: a burst to them goes to the DECERR responder
+    // (25 Dec 2026; it used to block the bus for ever). Test: sim/soc_directed (dma_config).
+    localparam [15:0] SINGLE_BEAT_W = 16'h{sum(1 << i for i in SINGLE_BEAT_W):04X};
+    localparam [15:0] SINGLE_BEAT_R = 16'h{sum(1 << i for i in SINGLE_BEAT_R):04X};
+    wire [3:0] aw_dec    = decode_addr(M_AWADDR);
+    wire [3:0] ar_dec    = decode_addr(M_ARADDR);
+    wire [3:0] aw_target = (M_AWLEN != 8'd0 && SINGLE_BEAT_W[aw_dec]) ? 4'd{ERR} : aw_dec;
+    wire [3:0] ar_target = (M_ARLEN != 8'd0 && SINGLE_BEAT_R[ar_dec]) ? 4'd{ERR} : ar_dec;
 
     // -------------------------------------------------------------------------
     // Write route tracking (AW -> W -> B)

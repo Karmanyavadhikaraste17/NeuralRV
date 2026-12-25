@@ -820,7 +820,7 @@
               "name": "SOFT_RESET",
               "lsb": 2,
               "width": 1,
-              "description": "Reset engine and registers"
+              "description": "Clears the registers; ignored while BUSY"
             }
           ]
         },
@@ -846,12 +846,13 @@
               "name": "RD_ERR",
               "lsb": 2,
               "width": 1,
-              "description": "never set (errors not detected yet)"
+              "description": "A read of the transfer got a bus error (W1C, cleared by the next start; since 25 Dec 2026)"
             },
             {
               "name": "WR_ERR",
               "lsb": 3,
-              "width": 1
+              "width": 1,
+              "description": "A write of the transfer got a bus error, e.g. a burst to a peripheral (W1C, cleared by the next start)"
             }
           ]
         },
@@ -888,7 +889,7 @@
           "offset": "0x18",
           "access": "rw",
           "reset": "0x00000000",
-          "description": "Burst config (BURST must equal LENGTH)",
+          "description": "Address modes. BURST is ignored since 25 Dec 2026 (set it to LENGTH for older bitstreams)",
           "fields": [
             {
               "name": "BURST",

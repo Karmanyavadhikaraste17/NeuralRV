@@ -29,8 +29,9 @@ static int dma_run(uint32_t dst, uint32_t src, uint32_t words, uint32_t rows,
         if ((uint32_t)(nrv_timer_now32() - t0) > DMA_TIMEOUT_CYC)
             return -1;
     }
-    NRV_DMA_STATUS = NRV_DMA_STATUS_DONE_Msk;
-    return 0;
+    uint32_t err = NRV_DMA_STATUS & (NRV_DMA_STATUS_RD_ERR_Msk | NRV_DMA_STATUS_WR_ERR_Msk);
+    NRV_DMA_STATUS = NRV_DMA_STATUS_DONE_Msk | err;
+    return err ? -2 : 0;
 }
 
 int nrv_dma_copy(void *dst, const void *src, size_t words)
@@ -38,8 +39,9 @@ int nrv_dma_copy(void *dst, const void *src, size_t words)
     uint32_t d = (uint32_t)(uintptr_t)dst, s = (uint32_t)(uintptr_t)src;
     while (words) {
         uint32_t n = words > NRV_DMA_MAX_BURST ? NRV_DMA_MAX_BURST : (uint32_t)words;
-        if (dma_run(d, s, n, 1, 0, 0, 0))
-            return -1;
+        int rc = dma_run(d, s, n, 1, 0, 0, 0);
+        if (rc)
+            return rc;
         d += 4u * n;
         s += 4u * n;
         words -= n;
@@ -52,8 +54,9 @@ int nrv_dma_fill(void *dst, const uint32_t *src, size_t words)
     uint32_t d = (uint32_t)(uintptr_t)dst;
     while (words) {
         uint32_t n = words > NRV_DMA_MAX_BURST ? NRV_DMA_MAX_BURST : (uint32_t)words;
-        if (dma_run(d, (uint32_t)(uintptr_t)src, n, 1, 0, 0, NRV_DMA_CONFIG_SRC_FIXED_Msk))
-            return -1;
+        int rc = dma_run(d, (uint32_t)(uintptr_t)src, n, 1, 0, 0, NRV_DMA_CONFIG_SRC_FIXED_Msk);
+        if (rc)
+            return rc;
         d += 4u * n;
         words -= n;
     }

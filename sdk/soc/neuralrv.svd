@@ -730,7 +730,7 @@
             </field>
             <field>
               <name>SOFT_RESET</name>
-              <description>Reset engine and registers</description>
+              <description>Clears the registers; ignored while BUSY</description>
               <bitOffset>2</bitOffset><bitWidth>1</bitWidth>
             </field>
           </fields>
@@ -754,12 +754,12 @@
             </field>
             <field>
               <name>RD_ERR</name>
-              <description>never set (errors not detected yet)</description>
+              <description>A read of the transfer got a bus error (W1C, cleared by the next start; since 25 Dec 2026)</description>
               <bitOffset>2</bitOffset><bitWidth>1</bitWidth>
             </field>
             <field>
               <name>WR_ERR</name>
-              <description>WR_ERR</description>
+              <description>A write of the transfer got a bus error, e.g. a burst to a peripheral (W1C, cleared by the next start)</description>
               <bitOffset>3</bitOffset><bitWidth>1</bitWidth>
             </field>
           </fields>
@@ -794,7 +794,7 @@
         </register>
         <register>
           <name>CONFIG</name>
-          <description>Burst config (BURST must equal LENGTH)</description>
+          <description>Address modes. BURST is ignored since 25 Dec 2026 (set it to LENGTH for older bitstreams)</description>
           <addressOffset>0x18</addressOffset>
           <access>read-write</access>
           <resetValue>0x00000000</resetValue>

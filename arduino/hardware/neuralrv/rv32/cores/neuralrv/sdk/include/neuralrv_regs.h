@@ -374,7 +374,7 @@ typedef struct {
 #define NRV_DMA_CTRL_IRQ_EN_Pos 1u
 #define NRV_DMA_CTRL_IRQ_EN_Msk 0x00000002u  /**< Drive npu_irq when DONE */
 #define NRV_DMA_CTRL_SOFT_RESET_Pos 2u
-#define NRV_DMA_CTRL_SOFT_RESET_Msk 0x00000004u  /**< Reset engine and registers */
+#define NRV_DMA_CTRL_SOFT_RESET_Msk 0x00000004u  /**< Clears the registers; ignored while BUSY */
 #define NRV_DMA_STATUS_OFFSET 0x004u  /**< RW: Status (DONE is write-1-to-clear) */
 #define NRV_DMA_STATUS (*(volatile uint32_t *)(NRV_DMA_BASE + 0x004u))
 #define NRV_DMA_STATUS_BUSY_Pos 0u
@@ -382,9 +382,9 @@ typedef struct {
 #define NRV_DMA_STATUS_DONE_Pos 1u
 #define NRV_DMA_STATUS_DONE_Msk 0x00000002u  /**< W1C */
 #define NRV_DMA_STATUS_RD_ERR_Pos 2u
-#define NRV_DMA_STATUS_RD_ERR_Msk 0x00000004u  /**< never set (errors not detected yet) */
+#define NRV_DMA_STATUS_RD_ERR_Msk 0x00000004u  /**< A read of the transfer got a bus error (W1C, cleared by the next start; since 25 Dec 2026) */
 #define NRV_DMA_STATUS_WR_ERR_Pos 3u
-#define NRV_DMA_STATUS_WR_ERR_Msk 0x00000008u  /**<  */
+#define NRV_DMA_STATUS_WR_ERR_Msk 0x00000008u  /**< A write of the transfer got a bus error, e.g. a burst to a peripheral (W1C, cleared by the next start) */
 #define NRV_DMA_SRC_OFFSET 0x008u  /**< RW: Source byte address (word aligned) */
 #define NRV_DMA_SRC (*(volatile uint32_t *)(NRV_DMA_BASE + 0x008u))
 #define NRV_DMA_DST_OFFSET 0x00Cu  /**< RW: Destination byte address (word aligned) */
@@ -393,7 +393,7 @@ typedef struct {
 #define NRV_DMA_LENGTH (*(volatile uint32_t *)(NRV_DMA_BASE + 0x010u))
 #define NRV_DMA_STRIDE_OFFSET 0x014u  /**< RW: Stored, unused */
 #define NRV_DMA_STRIDE (*(volatile uint32_t *)(NRV_DMA_BASE + 0x014u))
-#define NRV_DMA_CONFIG_OFFSET 0x018u  /**< RW: Burst config (BURST must equal LENGTH) */
+#define NRV_DMA_CONFIG_OFFSET 0x018u  /**< RW: Address modes. BURST is ignored since 25 Dec 2026 (set it to LENGTH for older bitstreams) */
 #define NRV_DMA_CONFIG (*(volatile uint32_t *)(NRV_DMA_BASE + 0x018u))
 #define NRV_DMA_CONFIG_BURST_Pos 0u
 #define NRV_DMA_CONFIG_BURST_Msk 0x000000FFu  /**<  */
@@ -416,7 +416,7 @@ typedef struct {
     __IO uint32_t DST;  /**< 0x00C Destination byte address (word aligned) */
     __IO uint32_t LENGTH;  /**< 0x010 Words per row, 1..255 */
     __IO uint32_t STRIDE;  /**< 0x014 Stored, unused */
-    __IO uint32_t CONFIG;  /**< 0x018 Burst config (BURST must equal LENGTH) */
+    __IO uint32_t CONFIG;  /**< 0x018 Address modes. BURST is ignored since 25 Dec 2026 (set it to LENGTH for older bitstreams) */
     __IO uint32_t SRC_STRIDE;  /**< 0x01C Bytes added to SRC between rows */
     __IO uint32_t DST_STRIDE;  /**< 0x020 Bytes added to DST between rows */
     __IO uint32_t ROW_COUNT;  /**< 0x024 Rows (0 or 1 = single row) */

@@ -187,17 +187,6 @@ module axi4_dma #(
             reg_src_stride <= 32'h0;
             reg_dst_stride <= 32'h0;
             reg_row_count <= 32'h0;
-        end else if (ctrl_soft_reset) begin
-            reg_control <= 32'h0;
-            reg_status <= 32'h0;
-            reg_src_addr <= 32'h0;
-            reg_dst_addr <= 32'h0;
-            reg_length <= 32'h0;
-            reg_stride <= 32'h0;
-            reg_config <= 32'h0;
-            reg_src_stride <= 32'h0;
-            reg_dst_stride <= 32'h0;
-            reg_row_count <= 32'h0;
         end else begin
             // Clear start bit when DMA starts
             if (m_start_pulse) reg_control[0] <= 1'b0;
@@ -208,12 +197,11 @@ module axi4_dma #(
                 reg_status[1] <= 1'b1; // done = 1
             end
             if (m_start_pulse) begin
-                reg_status[0] <= 1'b1; // busy = 1
-                reg_status[1] <= 1'b0; // done = 0
+                reg_status[3:0] <= 4'b0001; // busy; done and the error bits of the previous transfer cleared
             end
             if (m_err_pulse) begin
-                reg_status[2] <= m_err_is_read;
-                reg_status[3] <= !m_err_is_read;
+                if (m_err_is_read) reg_status[2] <= 1'b1;
+                else               reg_status[3] <= 1'b1;
             end
 
             case (w_state)
@@ -268,6 +256,21 @@ module axi4_dma #(
                 end
                 default: w_state <= W_IDLE;
             endcase
+            // SOFT_RESET clears the registers (accepted only while idle, like every register write). FIX (25 Dec
+            // 2026): it used to skip the bus state machine for one cycle, which could lose the BVALID handshake
+            // and hang the next access to the DMA registers.
+            if (ctrl_soft_reset) begin
+                reg_control <= 32'h0;
+                reg_status <= 32'h0;
+                reg_src_addr <= 32'h0;
+                reg_dst_addr <= 32'h0;
+                reg_length <= 32'h0;
+                reg_stride <= 32'h0;
+                reg_config <= 32'h0;
+                reg_src_stride <= 32'h0;
+                reg_dst_stride <= 32'h0;
+                reg_row_count <= 32'h0;
+            end
         end
     end
 
@@ -358,9 +361,11 @@ module axi4_dma #(
     // start. They used to be driven from active_config, which falls back to
     // reg_config (usually 0 -> AxLEN = 0xFF) one cycle after a custom-
     // instruction start pulse, i.e. before the AR handshake.
-    assign M_AWID = 0; assign M_AWLEN = latched_config[7:0] - 1; assign M_AWSIZE = 3'b010;
+    // FIX (25 Dec 2026): the burst length is LENGTH. It used to be CONFIG[7:0], and any difference between the two
+    // (CONFIG forgotten, for example) left the bus blocked for ever. CONFIG[7:0] is now ignored.
+    assign M_AWID = 0; assign M_AWLEN = latched_length[7:0] - 8'd1; assign M_AWSIZE = 3'b010;
     assign M_AWBURST = latched_config[8] ? 2'b00 : 2'b01; // 00=FIXED, 01=INCR
-    assign M_ARID = 0; assign M_ARLEN = latched_config[7:0] - 1; assign M_ARSIZE = 3'b010;
+    assign M_ARID = 0; assign M_ARLEN = latched_length[7:0] - 8'd1; assign M_ARSIZE = 3'b010;
     assign M_ARBURST = latched_config[9] ? 2'b00 : 2'b01; // 00=FIXED, 01=INCR
 
     always @(posedge clk or negedge rst_n) begin
@@ -432,6 +437,7 @@ module axi4_dma #(
 
                 M_WAIT_READ: begin
                     if (M_RVALID && M_RREADY) begin
+                        if (M_RRESP[1]) begin m_err_pulse <= 1'b1; m_err_is_read <= 1'b1; end   // SLVERR / DECERR
                         `ifdef DMA_DBG_ON $display("[%0t] DMA_MSTR R_ACCEPT M_RDATA=%x", $time, M_RDATA); `endif
                         fifo_wr_ptr <= fifo_wr_ptr + 1;
                         reads_left <= reads_left - 1;
@@ -469,6 +475,7 @@ module axi4_dma #(
                     end
 
                     if (M_BVALID && M_BREADY) begin
+                        if (M_BRESP[1]) begin m_err_pulse <= 1'b1; m_err_is_read <= 1'b0; end
                         M_BREADY <= 1'b0;
                         m_row_done_pulse <= 1'b1;
                         if (rows_left > 0) begin

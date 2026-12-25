@@ -264,7 +264,7 @@ AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows)
 | `+0x00C` | DST | RW | `0x00000000` | Destination byte address (word aligned) |
 | `+0x010` | LENGTH | RW | `0x00000000` | Words per row, 1..255 |
 | `+0x014` | STRIDE | RW | `0x00000000` | Stored, unused |
-| `+0x018` | CONFIG | RW | `0x00000000` | Burst config (BURST must equal LENGTH) |
+| `+0x018` | CONFIG | RW | `0x00000000` | Address modes. BURST is ignored since 25 Dec 2026 (set it to LENGTH for older bitstreams) |
 | `+0x01C` | SRC_STRIDE | RW | `0x00000000` | Bytes added to SRC between rows |
 | `+0x020` | DST_STRIDE | RW | `0x00000000` | Bytes added to DST between rows |
 | `+0x024` | ROW_COUNT | RW | `0x00000000` | Rows (0 or 1 = single row) |
@@ -275,7 +275,7 @@ AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows)
 |---|---|---|
 | 0 | START | Start (self-clearing) |
 | 1 | IRQ_EN | Drive npu_irq when DONE |
-| 2 | SOFT_RESET | Reset engine and registers |
+| 2 | SOFT_RESET | Clears the registers; ignored while BUSY |
 
 **DMA.STATUS fields**
 
@@ -283,8 +283,8 @@ AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows)
 |---|---|---|
 | 0 | BUSY |  |
 | 1 | DONE | W1C |
-| 2 | RD_ERR | never set (errors not detected yet) |
-| 3 | WR_ERR |  |
+| 2 | RD_ERR | A read of the transfer got a bus error (W1C, cleared by the next start; since 25 Dec 2026) |
+| 3 | WR_ERR | A write of the transfer got a bus error, e.g. a burst to a peripheral (W1C, cleared by the next start) |
 
 **DMA.CONFIG fields**
 
