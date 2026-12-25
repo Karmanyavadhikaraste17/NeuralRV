@@ -149,10 +149,9 @@ module cpu_core_pipeline #(
     wire [31:0] trap_target;  // Trap handler base (mtvec) or exception return PC (mepc)
     reg  [31:0] idex_pc;
 
-    wire npu_wait_stall;      // Pipeline barrier stall awaiting NPU coprocessor completion
     wire sleep_stall;         // WFI / PMU halt: hold IF/ID, inject bubbles into EX (Dec 2026)
     // Full pipeline stall freezes IF/ID and ID/EX stage advancements
-    wire pipeline_stall   = load_use_hazard | npu_wait_stall | mem_busy | stall_for_mul_div | sleep_stall;
+    wire pipeline_stall   = load_use_hazard | mem_busy | stall_for_mul_div | sleep_stall;
     wire stall_idex_exmem = mem_busy | stall_for_mul_div;
     
     // Core clock. Everything below runs on gclk except the WFI/halt controller
@@ -360,14 +359,12 @@ module cpu_core_pipeline #(
     );
 
     wire id_valid = ifid_valid;
-    // NPU Barrier Stall: Hold pipeline when npu.wait instruction executes until npu_irq asserts
-    assign npu_wait_stall = id_valid & id_npu_wait_trigger & ~npu_irq;
 
     // -------------------------------------------------------------------------
     // ID/EX Pipeline Register Storage & Hazard Interlocks
     // -------------------------------------------------------------------------
     reg        idex_valid, idex_reg_write, idex_mem_write, idex_branch, idex_jump, idex_jump_reg, idex_alu_src_b;
-    reg        idex_npu_start_trigger, idex_npu_swap_trigger;
+    reg        idex_npu_start_trigger, idex_npu_swap_trigger, idex_npu_wait_trigger;
     reg [1:0]  idex_alu_src_a, idex_result_src;
     reg [3:0]  idex_alu_ctrl;
     reg [2:0]  idex_funct3;
@@ -425,12 +422,13 @@ module cpu_core_pipeline #(
             idex_illegal           <= 1'b0;
             idex_npu_start_trigger <= 1'b0;
             idex_npu_swap_trigger  <= 1'b0;
+            idex_npu_wait_trigger  <= 1'b0;
             idex_is_ebreak         <= 1'b0;
             idex_is_wfi            <= 1'b0;
         end else if (!stall_idex_exmem) begin
             // mret_take (fix, 25 Dec 2026): without it the instruction behind MRET, already in ID,
             // entered EX and executed after every trap return (sdk/examples/irq_stress).
-            if (ex_flush | load_use_hazard | npu_wait_stall | trap_take | mret_take | sleep_stall) begin
+            if (ex_flush | load_use_hazard | trap_take | mret_take | sleep_stall) begin
                 // Synchronous Bubble Insertion: clear active flags to create a NOP in EX
                 idex_valid             <= 1'b0;
                 idex_reg_write         <= 1'b0;
@@ -476,6 +474,7 @@ module cpu_core_pipeline #(
                 idex_illegal           <= (id_illegal | (id_instr[1:0] != 2'b11)) & id_valid;
                 idex_npu_start_trigger <= id_npu_start_trigger & id_valid;
                 idex_npu_swap_trigger  <= id_npu_swap_trigger & id_valid;
+                idex_npu_wait_trigger  <= id_npu_wait_trigger & id_valid;
                 idex_is_wfi            <= id_is_wfi & id_valid;
                 idex_is_ebreak         <= id_is_ebreak;
             end
@@ -563,8 +562,12 @@ module cpu_core_pipeline #(
                                             (ex_actual_taken && (idex_pred_target != ex_actual_target)));
     
     // Assert pipeline flush when branch resolution contradicts earlier speculative prediction
-    assign ex_flush        = idex_valid && !stall_idex_exmem && ex_mispredict && !trap_take;
-    assign ex_flush_target = ex_actual_taken ? ex_actual_target : idex_pc_plus4;
+    // npu.wait (reworked 25 Dec 2026): while npu_irq is low the instruction jumps to itself. It used to stall in
+    // ID, where no interrupt could be taken, and hung for ever when no DMA was running.
+    // Test: sim/soc_directed (npu_wait).
+    wire npu_wait_retry    = idex_valid && idex_npu_wait_trigger && !npu_irq;
+    assign ex_flush        = idex_valid && !stall_idex_exmem && (ex_mispredict || npu_wait_retry) && !trap_take;
+    assign ex_flush_target = npu_wait_retry ? idex_pc : ex_actual_taken ? ex_actual_target : idex_pc_plus4;
     assign ex_update_en    = ENABLE_BRANCH_PREDICTOR && idex_valid && !stall_idex_exmem && ex_is_branch && !trap_take;
 
     // -------------------------------------------------------------------------
@@ -651,7 +654,7 @@ module cpu_core_pipeline #(
             exmem_dma_dst           <= 32'd0;
             exmem_dma_cfg           <= 32'd0;
         end else if (!stall_idex_exmem) begin
-            exmem_valid             <= idex_valid && !trap_take && !mret_take;
+            exmem_valid             <= idex_valid && !trap_take && !npu_wait_retry;   // MRET writes nothing, but it retires (minstret)
             exmem_exec_result       <= idex_csr_we ? csr_rdata :
                                        idex_mul_div ? mul_div_result :
                                        (idex_result_src == 2'b10) ? idex_pc_plus4 : ex_alu_result;

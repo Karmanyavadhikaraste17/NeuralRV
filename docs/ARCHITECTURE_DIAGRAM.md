@@ -193,7 +193,7 @@ flowchart LR
         CTRL["control_unit u_ctrl\nMain Decoder + ALU Decoder\n→ reg_write, mem_write,\nbranch, jump, alu_ctrl[3:0],\nresult_src[1:0], mul_div,\ncsr_we, npu_triggers"]
         IMM["imm_gen u_imm\nI/S/B/U/J-Type\nSign Extension"]
         REGF["reg_file u_regs\n32×32-bit GPRs\nDual-Read Async\nWrite on negedge clk\nx0 Hardwired Zero"]
-        HAZ["Hazard Detection:\nload_use_hazard\nnpu_wait_stall\n→ pipeline_stall\n→ stall_ifid"]
+        HAZ["Hazard Detection:\nload_use_hazard\n→ pipeline_stall\n→ stall_ifid"]
     end
 
     IFID --> ID_STAGE

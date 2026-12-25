@@ -220,7 +220,7 @@ module control_unit (
                     uses_rs1          = 1'b1; // Source address
                     uses_rs2          = 1'b1; // Destination address
                 end else if (funct3 == 3'b001) begin
-                    // npu.wait: stalls pipeline until NPU computation completes
+                    // npu.wait: repeats itself until the DMA is done (interruptible)
                     npu_wait_trigger  = 1'b1;
                 end else if (funct3 == 3'b010) begin
                     // npu.swap: toggles front/back double buffers for ping-pong operation

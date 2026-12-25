@@ -321,6 +321,6 @@ AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows)
 ## Custom instructions (opcode custom-0, 0x0B)
 
 - **nrv.dma** - `.insn s 0x0B, 0, rs2=dst, cfg(rs1=src)` - Start the DMA: src=rs1, dst=rs2, cfg=S-type imm12 sign-extended: length=cfg[15:0] (keep <=255), burst=cfg[7:0], [8]=dst FIXED, [9]=src FIXED; IRQ forced on. Same engine as the DMA registers.
-- **nrv.wait** - `.insn s 0x0B, 1, x0, 0(x0)` - Stall in ID until the core's npu_irq input (= DMA DONE & IRQ_EN) is high.
+- **nrv.wait** - `.insn s 0x0B, 1, x0, 0(x0)` - Repeats itself until the core's npu_irq input (= DMA DONE & IRQ_EN) is high; interrupts are taken meanwhile (RTL before 25 Dec 2026 blocked them).
 - **nrv.swap** - `.insn s 0x0B, 2, x0, 0(x0)` - Ping-pong swap pulse (core output npu_swap_pulse; not connected at SoC level).
 - **wfi** - `0x10500073 (standard)` - Wait for interrupt (Dec 2026): stops fetch and clock-gates the drained core until |(mip & mie) != 0 (also with mstatus.MIE = 0). If the interrupt is taken, mepc = WFI + 4. PMU.SLEEP_* count the sleeping cycles.

@@ -236,13 +236,13 @@
     │    load_use_hazard: EX stage has a LOAD writing to rd, and ID reads it.
     │      → Stall IF/ID for 1 cycle, insert NOP bubble into ID/EX.
     │      → WHY: Load data isn't available until END of MEM stage.
-    │    npu_wait_stall: ID has npu.wait instruction and npu_irq hasn't fired.
-    │      → Stall entire pipeline until NPU signals completion.
+    │    (npu.wait does not stall: in EX it jumps to itself until the DMA is done,
+    │      so interrupts are still taken.)
     │    stall_for_mul_div: EX has active multiply/divide, not done yet.
     │      → Freeze EX/MEM and everything upstream.
     │    mem_busy: MEM stage cache miss, AXI refill in progress.
     │      → Freeze entire pipeline until cpu_done handshakes.
-    │  MASTER STALL: pipeline_stall = load_use | npu_wait | mem_busy | mul_div
+    │  MASTER STALL: pipeline_stall = load_use | mem_busy | mul_div | sleep
     ▼
   ┌─── ID/EX Pipeline Register ───────────────────────────────────────┐
   │ idex_valid, idex_pc, idex_pc_plus4, idex_rd1, idex_rd2,          │

@@ -213,7 +213,7 @@ instruction (mcause 2: unknown major opcode or 16-bit encoding).
 | funct3 | Mnemonic | Effect |
 |---|---|---|
 | 000 | `npu.start rs1, rs2, imm` | DMA start: src = rs1, dst = rs2, cfg = imm (length = imm[15:0], burst = imm[7:0]); IRQ forced on |
-| 001 | `npu.wait` | stall in ID until `dma_irq` is high |
+| 001 | `npu.wait` | repeats itself until `dma_irq` is high; interrupts are taken meanwhile (since 25 Dec 2026; it used to stall in ID and block them) |
 | 010 | `npu.swap` | decoded, output not connected (no effect) |
 
 Before the Dec 2026 DMA fix, `npu.wait` after `npu.start` deadlocked unless
