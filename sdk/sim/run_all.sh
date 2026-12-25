@@ -94,6 +94,18 @@ if [ "${SKIP_NPU_V2:-0}" != 1 ]; then ao_run always_on_vibration-cascade-vmm "CA
   && echo "PASS  tools/energy/ina226_logger.py --selftest" \
   || { echo "FAIL  ina226_logger selftest"; fail=$((fail+1)); }
 
+# ---- interrupts, DMA and array together (always run, also with --quick: these guard the worst faults found so far)
+guard() {  # label app cflags pass-text what
+  local d="$B/$1"
+  if NRV_NPU_V2=1 make -s -C "$SDK" APP="tests/$2" NRVCC=1 WERROR=1 APP_CFLAGS="$3" BUILD_ROOT="$d" > "$LOG/$1.build" 2>&1 && \
+     NRV_NPU_V2=1 bash "$HERE/run_example.sh" "$d/$2/$2.imem.hex" 30000000 > "$LOG/$1.log" 2>&1 && grep -q "$4" "$LOG/$1.log"; then
+    echo "PASS  $1 ($5)"
+  else echo "FAIL  $1 (see $LOG/$1.build, $LOG/$1.log)"; fail=$((fail+1)); fi
+}
+guard irq_stress irq_stress "-DNRV_NO_MRET_PAD" "IRQ STRESS PASSED" "5 interrupt rates during CPU, array and DMA work, all results right"
+guard nrv_guards-1 nrv_guards "-DPART=1" "NRV GUARDS PASSED" "DMA and weight memory shared with libnrv, timer restarted in its callback"
+guard nrv_guards-2 nrv_guards "-DPART=2" "NRV GUARDS PASSED" "buffer of a float matrix used again"
+
 # NPU v2 (adaptive VMM) SoC build: same RTL with `define NRV_NPU_V2
 if [ "${SKIP_NPU_V2:-0}" != 1 ]; then
   name=vmm_adaptive_demo
@@ -125,14 +137,6 @@ if [ "${SKIP_NPU_V2:-0}" != 1 ]; then
 sed -n 's/^\[UART\] \(.*cycles\), .*/      plain C  \1/p' "$LOG/$name-0.log"
     sed -n 's/^\[UART\] \(.*cycles\), .*/      nrvcc    \1/p' "$LOG/$name-1.log"
   else echo "FAIL  $name (see $LOG/$name-*.log)"; fail=$((fail+1)); fi
-
-  # timer interrupts during array jobs, without the MRET padding: checks the CPU itself
-  name=irq_stress
-  if make -s -C "$SDK" APP="examples/$name" NRVCC=1 APP_CFLAGS="-DNRV_NO_MRET_PAD" BUILD_ROOT="$B" > "$LOG/$name.build" 2>&1 && \
-     NRV_NPU_V2=1 bash "$HERE/run_example.sh" "$B/$name/$name.imem.hex" 30000000 > "$LOG/$name.log" 2>&1 && \
-     grep -q "IRQ STRESS PASSED" "$LOG/$name.log"; then
-    echo "PASS  $name (5 interrupt rates during array jobs, all results right)"
-  else echo "FAIL  $name (see $LOG/$name.log)"; fail=$((fail+1)); fi
 
   # keyword spotting network through libnrv
   name=kws_speech

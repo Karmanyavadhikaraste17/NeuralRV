@@ -2,9 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main, 'feat/**']
+    branches: [main, 'feat/**', 'fix/**', 'release/**']
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -36,7 +39,7 @@ jobs:
           pip install torch --index-url https://download.pytorch.org/whl/cpu
 
       - name: Run regression
-        run: ./run_all_tests.sh --quick
+        run: ./run_all_tests.sh --quick --strict --allow-skip=litex,arduino
 
       - name: libnrv on the RTL with the array (12 jobs, never slower than C) and LiteX build
         run: |

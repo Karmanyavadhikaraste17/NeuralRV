@@ -5,9 +5,11 @@
 #   ./run_all_tests.sh            all suites (about 6-8 min on a laptop)
 #   ./run_all_tests.sh --quick    skip the slowest parts (SDK NPU-v2 demo, Arduino sim)
 #   ./run_all_tests.sh --long     also run the full vibration CNN on the SoC (~2-5 min more)
+#   ./run_all_tests.sh --strict   a skipped suite counts as a failure; --allow-skip=a,b names exceptions (used by CI)
 #
 # Suites (each is skipped gracefully when its tool is missing):
 #   1 rtl       scripts/run_regression.sh      iverilog, verilator, yosys, riscv gcc
+#   1b cpu      sim/cpu_random (random programs against an RV32IM model) and sim/soc_directed (bus, DMA, traps)
 #   2 sdk       sdk/sim/run_all.sh             riscv gcc + picolibc/newlib, verilator or iverilog
 #   3 npu_v2    sim/npu_v2/run_all.sh --quick  iverilog (+verilator)
 #   4 compiler  compiler/tests/run_all.py      python3 + numpy + onnx (+torch for the op tests)
@@ -26,9 +28,9 @@ set -u
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 LOG="$ROOT/build/test_all"
 mkdir -p "$LOG"
-QUICK=0; LONG=0
+QUICK=0; LONG=0; STRICT=0; ALLOW=""
 for a in "$@"; do
-  case "$a" in --quick) QUICK=1;; --long) LONG=1;; -h|--help) sed -n 2,20p "$0"; exit 0;; esac
+  case "$a" in --quick) QUICK=1;; --long) LONG=1;; --strict) STRICT=1;; --allow-skip=*) ALLOW=",${a#*=},";; -h|--help) sed -n 2,28p "$0"; exit 0;; esac
 done
 PY="${PYTHON:-python3}"
 command -v "$PY" >/dev/null 2>&1 || PY=python
@@ -36,10 +38,14 @@ have() { command -v "$1" >/dev/null 2>&1; }
 riscv_gcc() { for c in riscv-none-elf-gcc riscv64-unknown-elf-gcc riscv32-unknown-elf-gcc; do have "$c" && { echo "$c"; return 0; }; done; return 1; }
 
 declare -a S_NAME S_RES S_DETAIL S_TIME
-nfail=0
+nfail=0; skipped=""
 add() {  # suite result detail seconds
   S_NAME+=("$1"); S_RES+=("$2"); S_DETAIL+=("$3"); S_TIME+=("$4")
   [ "$2" = FAIL ] && nfail=$((nfail+1))
+  if [ "$2" = SKIP ]; then
+    skipped="$skipped $1"
+    [ $STRICT -eq 1 ] && [[ "$ALLOW" != *",$1,"* ]] && nfail=$((nfail+1))
+  fi
   printf '%-10s %-5s %s  (%ss)\n' "$1" "$2" "$3" "$4"
 }
 run() {  # suite logfile cmd...   -> sets RC, DT
@@ -60,6 +66,14 @@ if have iverilog; then
   [ $RC -eq 0 ] && r=PASS || r=FAIL
   add rtl $r "$p passed, $f failed, $s skipped" "$DT"
 else add rtl SKIP "iverilog not found" 0; fi
+
+# ---------------------------------------------------------------- 1b cpu
+if have iverilog && riscv_gcc >/dev/null; then
+  n=600; [ $QUICK -eq 1 ] && n=300
+  run cpu "$LOG/cpu.log" bash -c "'$PY' sim/cpu_random/run.py --programs $n; a=\$?; '$PY' sim/soc_directed/run.py; b=\$?; exit \$((a | b))"
+  [ $RC -eq 0 ] && r=PASS || r=FAIL
+  add cpu $r "$(grep -h 'CPU RANDOM TEST' "$LOG/cpu.log" | sed 's/.*: //; s/, [0-9]* cycles.*//'); $(grep -h 'SOC DIRECTED' "$LOG/cpu.log" | sed 's/.*: //; s/ (.*//') directed cases" "$DT"
+else add cpu SKIP "iverilog or RISC-V gcc not found" 0; fi
 
 # ---------------------------------------------------------------- 2 sdk
 if riscv_gcc >/dev/null && { have verilator || have iverilog; }; then
@@ -110,7 +124,7 @@ if [ -n "$ACLI" ] && [ -x "$ACLI" ] && GCC=$(riscv_gcc); then
   PROPS=(--build-property "compiler.prefix=${GCC%gcc}")
   [ -n "${ARDUINO_CTAGS_DIR:-}" ] && PROPS+=(--build-property "runtime.tools.ctags.path=$ARDUINO_CTAGS_DIR")
   LIBC=picolibc; [ "${GCC}" = riscv-none-elf-gcc ] && LIBC=newlib
-  "$PY" "$ROOT/arduino/sync_sdk.py" > "$LOG/arduino.log" 2>&1
+  : > "$LOG/arduino.log"
   for sk in Blink SerialEcho; do
     tot=$((tot+1))
     if "$ACLI" "${CFG[@]}" compile --fqbn "neuralrv:rv32:de2_115:libc=$LIBC" "${PROPS[@]}" --warnings all \
@@ -129,14 +143,8 @@ else add arduino SKIP "arduino-cli not found (set ARDUINO_CLI=...)" 0; fi
 t0=$(date +%s); msg=""; r=PASS
 "$PY" "$ROOT/sdk/soc/gen_regs.py" --check > "$LOG/sync.log" 2>&1 || { r=FAIL; msg="$msg regs-out-of-date(run: python sdk/soc/gen_regs.py)"; }
 cmp -s "$ROOT/rtl/npu_v2/nrv_vmm_regs.h" "$ROOT/sdk/include/nrv_vmm_regs.h" || { r=FAIL; msg="$msg sdk/include/nrv_vmm_regs.h!=rtl/npu_v2/nrv_vmm_regs.h"; }
-for f in "$ROOT"/sdk/include/*.h "$ROOT"/sdk/drivers/*.c; do
-  g="$ROOT/arduino/hardware/neuralrv/rv32/cores/neuralrv/sdk/$(basename "$(dirname "$f")")/$(basename "$f")"
-  cmp -s "$f" "$g" || { r=FAIL; msg="$msg arduino-copy-stale(run: python arduino/sync_sdk.py)"; break; }
-done
-for f in nrv.h nrv_core.h nrv.c nrv_core.c nrv_hw.c; do
-  cmp -s "$ROOT/sw/nrv/$f" "$ROOT/arduino/hardware/neuralrv/rv32/libraries/NRV/src/$f" || { r=FAIL; msg="$msg arduino-NRV-library-stale(run: python arduino/sync_sdk.py)"; break; }
-done
-add sync $r "${msg:- register map, NPU v2 header copy, Arduino SDK copy up to date}" $(( $(date +%s) - t0 ))
+"$PY" "$ROOT/scripts/check_generated.py" >> "$LOG/sync.log" 2>&1 || { r=FAIL; msg="$msg $(grep -h '^STALE' "$LOG/sync.log" | head -3 | tr '\n' ' ')"; }
+add sync $r "${msg:- register map, interconnect, Arduino copies, ASIC RTL copies up to date}" $(( $(date +%s) - t0 ))
 
 # ---------------------------------------------------------------- 8 host tools
 run tools "$LOG/tools.log" "$PY" scripts/test_tools.py
@@ -166,5 +174,8 @@ for i in "${!S_NAME[@]}"; do echo "| ${S_NAME[$i]} | ${S_RES[$i]} | ${S_DETAIL[$
 echo
 echo "tools: $(iverilog -V 2>/dev/null | head -1 | cut -c1-40) | $(verilator --version 2>/dev/null) | $(yosys -V 2>/dev/null | cut -c1-24) | $( (G=$(riscv_gcc) && $G --version | head -1) 2>/dev/null) | $($PY --version 2>&1)"
 echo "logs: build/test_all/"
-[ $nfail -eq 0 ] && echo "ALL SUITES PASSED" || echo "$nfail SUITE(S) FAILED"
+[ -n "$skipped" ] && echo "SKIPPED (not tested):$skipped"
+if [ $nfail -ne 0 ]; then echo "$nfail SUITE(S) FAILED"
+elif [ -n "$skipped" ]; then echo "ALL SUITES THAT RAN PASSED"
+else echo "ALL SUITES PASSED"; fi
 exit $nfail

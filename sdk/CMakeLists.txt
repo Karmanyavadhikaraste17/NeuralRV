@@ -29,12 +29,11 @@ endif()
 
 set(NRV_SDK ${CMAKE_CURRENT_LIST_DIR})
 set(_arch -march=rv32im_zicsr -mabi=ilp32)
+file(GLOB _drivers CONFIGURE_DEPENDS ${NRV_SDK}/drivers/*.c)
 add_library(neuralrv_sdk STATIC
   ${NRV_SDK}/startup/crt0.S ${NRV_SDK}/startup/trap.c ${NRV_SDK}/startup/startup.c
   ${NRV_SDK}/startup/syscalls.c ${NRV_SDK}/startup/dinit_stub.S
-  ${NRV_SDK}/drivers/gpio.c ${NRV_SDK}/drivers/uart.c ${NRV_SDK}/drivers/timer.c
-  ${NRV_SDK}/drivers/seg7.c ${NRV_SDK}/drivers/npu.c ${NRV_SDK}/drivers/dma.c
-  ${NRV_SDK}/drivers/dht11.c)
+  ${_drivers})
 target_include_directories(neuralrv_sdk PUBLIC ${NRV_SDK}/include)
 target_compile_definitions(neuralrv_sdk PUBLIC NRV_CLK_HZ=${NRV_CLK_HZ}UL NRV_UART_BAUD=${NRV_BAUD}UL)
 target_compile_options(neuralrv_sdk PUBLIC ${_arch} ${_specs} -Os -g -ffunction-sections -fdata-sections
