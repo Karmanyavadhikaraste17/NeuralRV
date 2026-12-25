@@ -10,7 +10,10 @@ include $(BUILD_DIR)/software/include/generated/variables.mak
 include $(SOC_DIRECTORY)/software/common.mak
 
 MODELS  = vibnet_cwru_s vibnet_cwru_s_w4 vibnet_cwru_s_bp
-OBJECTS = crt0.o main.o nrv_nn.o $(MODELS:%=%.o) backend_sw.o backend_cfu.o backend_vmm_bus.o backend_hybrid.o
+APP_OBJS = main.o nrv_nn.o $(MODELS:%=%.o) backend_sw.o backend_cfu.o backend_vmm_bus.o backend_hybrid.o
+# LINK_ORDER=<list of $(APP_OBJS)> relinks in another order (I$ placement study, run_cwru.py --link-orders)
+LINK_ORDER ?= $(APP_OBJS)
+OBJECTS = crt0.o $(LINK_ORDER)
 CFLAGS += $(EXTRA_CFLAGS) -I$(abspath ..) -I$(NPU_V2) -I$(NRV_NN) $(MODELS:%=-I$(CWRU)/%)
 
 all: cwru_bench.bin

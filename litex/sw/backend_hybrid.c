@@ -49,6 +49,17 @@ int nrv_hybrid_choose(int rows, int cols, int calls_same_w)
     return NRV_CPL_TIGHT;
 }
 
+/* Bit-plane / packed-int4 weights: the CFU has no nibble-packed weight buffer, so its path streams
+ * from the D$ on every call, while the VMM keeps the packed planes resident. Any re-used matrix that
+ * fits WMEM therefore goes loose (litex/RESULTS_v2.md, finding 4). */
+int nrv_hybrid_choose_bp(int rows, int cols, int calls_same_w)
+{
+    int tile_words = ((rows + 3) >> 2) * ((cols + 3) >> 2) * 4;
+    if (calls_same_w > 1 && tile_words <= NRV_HYB_WMEM_WORDS)
+        return NRV_CPL_LOOSE_DMA;
+    return nrv_hybrid_choose(rows, cols, calls_same_w);
+}
+
 /* 1-entry memo: a conv layer calls the hook once per output position with the same W */
 static const void *memo_w;
 static int memo_rows, memo_cols, memo_calls, memo_choice;
@@ -77,12 +88,11 @@ void nrv_backend_matvec_s8(const int8_t *W, const int8_t *x, int32_t *acc, int r
 {
     nrv_hybrid_matvec_s8(W, x, acc, rows, cols);
 }
-/* bit-plane: the CFU's MAC4_W4 handles 2 rows per instruction; the VMM gives 8 rows per pass.
- * Same shape rule as above (re-used + wide -> loose). */
+/* bit-plane: see nrv_hybrid_choose_bp(). */
 void nrv_backend_matvec_bp(const uint8_t *Whi, const uint8_t *Wlo, const int8_t *x,
                            int32_t *acc_hi, int32_t *acc_lo, int rows, int cols, int do_lo)
 {
-    int c = choose_memo(Whi, rows, cols);
+    int c = nrv_hybrid_choose_bp(rows, cols, hint_calls);
     if (c == NRV_CPL_LOOSE_DMA || c == NRV_CPL_LOOSE_RES)
         nrv_vmm_matvec_bp(Whi, Wlo, x, acc_hi, acc_lo, rows, cols, do_lo);
     else

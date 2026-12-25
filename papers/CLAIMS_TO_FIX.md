@@ -13,7 +13,7 @@ sentences. Numbers marked (check) were recomputed from files in the repository.
 | 6 | P2 `:333-340`, P1 | Microjoules use pJ/MAC at 16 MAC/cycle with weights already loaded. The SoC engine reloads weights for every chunk: at most 2.29 MAC/cycle | Gate-level power of a real job with memories; until then "datapath energy at full throughput" |
 | 7 | P2 `:359` | The whole-model decision is software in compiled networks | Run one network with the hardware unit, or say it |
 | 8 | P3 `:32-41,248` | "The same NPU through both ports": 4 multipliers and 1 KB (CFU) against 16 and 4 KB (bus) | Equal lanes and buffers, or present it as two design points |
-| 9 | P3 Tables, `:206,228` | Whole-model winners differ by less than code placement moves them; the INT4 winner changed with the v0.5 kernels; tables no longer regenerate | Several link orders per point (`run_cwru.py --link-orders`), report mean and spread |
+| 9 | P3 Tables, `:206,228` | Whole-model winners differ by less than code placement moves them; the INT4 winner changed with the v0.5 kernels; tables no longer regenerate | Whole models done: 6 link orders, best gain 2.0 ± 0.1x (`litex/RESULTS_v2.md`). Still to do for the single layers of Tables 1 to 5 |
 | 10 | P1 `:294` | +4,846 LEs and lower Fmax "from precision scaling" compares two different accelerators | Build NPU v2 with and without the adaptive option |
 | 11 | P1 `:297` | "from 36 to 75 MHz": no source for 36 | Find the report or delete |
 | 12 | P1 break-even "about 12 %" | Compares v2.1 with estimated wires against an uncleaned v2.0 baseline | Needs row 1 |

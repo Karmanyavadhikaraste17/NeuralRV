@@ -133,8 +133,8 @@ All seven runs: [`docs/QUARTUS_RESULTS.md`](docs/QUARTUS_RESULTS.md).
   See [`asic/README.md`](asic/README.md).
 * **Tight vs loose coupling (LiteX/VexRiscv):** a custom-instruction (CFU) port wins small single-use layers by
   1.5–4x; a DMA bus port wins wide re-used convolutions by 1.8–2.2x. The two ports are **not equal in size**: 4 multipliers and 1 KB on the
-  CFU, 16 multipliers and 4 KB on the bus. Whole-model results differ by less than the effect of code placement and are being
-  re-measured. See [`litex/RESULTS_v2.md`](litex/RESULTS_v2.md).
+  CFU, 16 multipliers and 4 KB on the bus. On whole CWRU models, averaged over 6 link orders, the best gain is **2.0 ± 0.1x**
+  over software; which port wins depends on code placement except for the bit-plane model. See [`litex/RESULTS_v2.md`](litex/RESULTS_v2.md).
 * **CWRU bearing faults, 3 seeds, hard split:** on the small model, partial-sum reuse reaches INT8 accuracy in 3/3 seeds at
   0.87 ± 0.06x the MAC energy of INT8 on the same chip (1.08x of the INT8-only chip). The best static mix needs 0.92x (difference
   not significant, n = 3), and a cascade of two separate models needs 0.63x but 1.5x the weight memory. The larger model

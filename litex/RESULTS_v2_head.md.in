@@ -1,17 +1,33 @@
 # Gap 4: loose vs tight coupling of the same NPU datapath on the LiteX main platform
 
-> **Note, 25 Dec 2026.** These tables were measured with the v0.4 kernels of `sw/nrv_nn`. With the faster v0.5 kernels the
-> whole CWRU models were run again (all bit-exact): software 3.55 M instead of 3.69 M cycles for the INT8 model, best
-> coupling 1.63 M (`TIGHT_BUF`, 2.17x), as before. For the 4-bit model the two loose variants moved from 1.42-1.43 M to
-> 1.64-1.82 M cycles although they execute **fewer** instructions, and changing only the link order moved them by 9 %:
-> the 4 KB direct-mapped caches make single runs sensitive to code placement. Differences below about 15 % between
-> couplings should not be interpreted until each case is averaged over several link orders. Do this before paper P3.
+## Whole-model results averaged over code placement (25 Dec 2026; these replace Table 6 for any conclusion)
+
+The 4 KB direct-mapped instruction cache makes one run depend on where the linker puts the code. The whole CWRU models were therefore linked in
+6 orders of the same object files (v0.5 kernels, INT4 rule corrected) and simulated for each: million cycles, mean ± standard deviation, all outputs bit-exact.
+
+| Model | SW | TIGHT | TIGHT_BUF | LOOSE_RES | LOOSE_DMA | HYBRID | HYBRID_ST | best over SW |
+|---|---|---|---|---|---|---|---|---|
+| `CWRU_S` | 3.54 ± 0.11 | 2.18 ± 0.08 | 1.76 ± 0.05 | 1.88 ± 0.12 | 1.87 ± 0.12 | 1.86 ± 0.08 | 1.77 ± 0.03 | 2.02 ± 0.10 (`TIGHT_BUF`) |
+| `CWRU_S_W4` | 3.05 ± 0.16 | 1.84 ± 0.05 | 1.84 ± 0.05 | 1.76 ± 0.11 | 1.75 ± 0.11 | 1.91 ± 0.14 | 1.87 ± 0.14 | 1.74 ± 0.07 (`LOOSE_DMA`) |
+| `CWRU_S_BP` | 3.00 ± 0.05 | 1.97 ± 0.08 | 1.58 ± 0.06 | 1.77 ± 0.11 | 1.76 ± 0.11 | 1.80 ± 0.03 | 1.71 ± 0.06 | 1.90 ± 0.07 (`TIGHT_BUF`) |
+
+Reproduce: `python3 litex/sim/run_cwru.py --link-orders 6`; raw data in `sim/cwru_linkorder.csv` and `sim/cwru_linkorder_layers.csv`.
+
+* **The best whole-model gain is about 2.0x** for INT8 (1.9 to 2.1 over the six orders), not 2.28x.
+* The same program moves by up to 20 % between orders. The best coupling for INT8 changed with the order (`TIGHT_BUF` 4 times, `LOOSE_DMA` once,
+  `HYBRID_ST` once) and for INT4 as well (`LOOSE_DMA` 5, `TIGHT` once). **Only for the bit-plane model is the winner the same in all orders** (`TIGHT_BUF`).
+* The INT4 rule of finding 4 is now implemented (`nrv_hybrid_choose_bp`: re-used and fits WMEM goes to the bus). The hybrid is still slower than
+  `LOOSE_DMA` alone, because choosing costs time in every call: 266 ± 73 cycles when decided at run time, 194 ± 85 when bound once
+  per matrix (first INT4 layer). It appears in all layers and in the average of all orders, so it is not only placement. The cause is still open.
+* **The two ports are not equal in size**: 4 multipliers and 1 KB on the CFU, 16 multipliers and 4 KB on the bus. The comparison shows two design points, not the
+  effect of coupling alone.
+* Tables 1 to 5 (single layers) and Tables 6 and 7 below are single runs of v0.4. Treat differences below about 20 % as unresolved.
 
 **Question.** On a small RISC-V MCU-class SoC, should an INT8 accelerator be attached
 *loosely* (a memory-mapped bus peripheral with local SRAM) or *tightly* (a custom-instruction
 unit inside the CPU pipeline)? And does the answer depend on the layer?
 All the results below use **the same accelerator IP**, the student's `rtl/npu_v2`. It is attached through both
-of its ports at the same time in one SoC, so only the coupling differs. The workloads
+of its ports at the same time in one SoC (with different lane counts and buffer sizes, see above). The workloads
 are the matvec shapes that the compiler-generated models actually send through the
 CONTRACTS.md §6 backend hook.
 

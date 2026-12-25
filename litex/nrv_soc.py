@@ -37,7 +37,7 @@ LITEX_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_DIR  = os.path.dirname(LITEX_DIR)
 
 NRV_VMM_BASE = 0x8400_0000
-NRV_VMM_N          = 4        # same 4 lanes as the CFU MAC4 -> identical datapath width
+NRV_VMM_N          = 4        # 4 rows x 4 lanes = 16 multipliers; the CFU has 4 lanes = 4 multipliers
 NRV_VMM_WMEM_BYTES = 4096     # holds every vibration-CNN conv layer resident (max 3 KB)
 NRV_VMM_XMEM_BYTES = 1024
 

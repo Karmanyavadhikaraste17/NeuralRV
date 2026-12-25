@@ -19,8 +19,8 @@
    The miss is W3 (16x48x32): it picks TIGHT_BUF at 58.9 k, where LOOSE_DMA takes 45.7 k.
 4. **The policy is wrong for packed-int4 weights.** It maps "re-used and fits WBUF" to the CFU, but
    the CFU has no int4 WBUF. Loose wins every re-used int4 matrix, by 1.4-2.2x. The fix is a one-line
-   rule in `nrv_backend_matvec_bp`: *re-used AND fits WMEM -> loose*. It is not applied yet, so the
-   HYBRID rows of `CWRU_S_W4` show the unfixed policy.
+   rule in `nrv_backend_matvec_bp`: *re-used AND fits WMEM -> loose*. It was applied on 25 Dec 2026
+   (section above); the HYBRID rows of `CWRU_S_W4` in this table still show the old policy.
 5. **Hybrid dispatch has a measurable per-call cost that is not in the policy code.** For the same kernel on the
    same layer, the hybrid builds are about 250-310 cycles per call slower than the single-coupling
    build. Example: W0 TIGHT_BUF is 165 k alone, 245 k via `HYBRID`, and 229 k via `HYBRID_ST`. `HYBRID_ST` binds the

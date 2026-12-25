@@ -73,6 +73,7 @@ enum { NRV_CPL_SW = 0, NRV_CPL_TIGHT = 1, NRV_CPL_TIGHT_BUF = 2, NRV_CPL_LOOSE_P
        NRV_CPL_LOOSE_RES = 4, NRV_CPL_LOOSE_DMA = 5, NRV_CPL_N = 6 };
 /* calls_same_w: how many consecutive calls will use the same W (1 = FC, positions = conv). */
 int  nrv_hybrid_choose(int rows, int cols, int calls_same_w);
+int  nrv_hybrid_choose_bp(int rows, int cols, int calls_same_w);   /* bit-plane / packed int4 weights */
 void nrv_hybrid_set_hint(int calls_same_w);     /* set by the layer code before a layer */
 void nrv_hybrid_matvec_s8(const int8_t *W, const int8_t *x, int32_t *acc, int rows, int cols);
 extern const char *const nrv_cpl_name[NRV_CPL_N];

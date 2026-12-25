@@ -105,7 +105,7 @@ static void bp_dispatch(const uint8_t *Wh, const uint8_t *Wl, const int8_t *x,
 {
     int m = g_m;
     if (m == M_HYBRID || m == M_HYBRID_ST) {
-        int c = (m == M_HYBRID) ? nrv_hybrid_choose(rows, cols, hint_of(Wh, rows, cols))
+        int c = (m == M_HYBRID) ? nrv_hybrid_choose_bp(rows, cols, hint_of(Wh, rows, cols))
                                 : choice_of(Wh, rows, cols);
         m = (c == NRV_CPL_LOOSE_DMA || c == NRV_CPL_LOOSE_RES) ? M_LOOSE_DMA : M_TIGHT;
     }
@@ -184,7 +184,8 @@ static void bench_model(const model_t *md)
     md->run(cwru_x[0], o, 0);
     discovering = 0;
     for (int i = 0; i < nprof; i++)          /* HYBRID_ST: the per-matrix decision, made once */
-        prof[i].choice = nrv_hybrid_choose(prof[i].rows, prof[i].cols, (int)prof[i].calls);
+        prof[i].choice = (prof[i].bp ? nrv_hybrid_choose_bp : nrv_hybrid_choose)(prof[i].rows, prof[i].cols,
+                                                                                (int)prof[i].calls);
     /* compiler-emitted tile-layout copies for the DMA path (offline in a real flow; not timed) */
     int used = 0;
     if (have_vmm)
@@ -212,11 +213,15 @@ static void bench_model(const model_t *md)
         }
         /* bit-exact on all samples */
         int ok = 1;
+#ifdef CWRU_QUICK                       /* link-order study: only the output of the timed run */
+        ok = same10(o, md->gold[0]);
+#else
         for (int s = 0; s < CWRU_NS; s++) {
             invalidate_all();
             int t = md->run(cwru_x[s], o, 0);
             if (t != md->gtop[s] || !same10(o, md->gold[s])) ok = 0;
         }
+#endif
         printf("E2E,%s,%s,%lu,%lu,%s,%d\n", md->name, mname[m], (unsigned long)(c1 - c0),
                (unsigned long)(i1 - i0), ok ? "PASS" : "FAIL", info.action);
         /* per-matrix hook cycles */
@@ -229,7 +234,7 @@ static void bench_model(const model_t *md)
             if (prof[i].bp == 3) continue;      /* low plane: accounted with its high plane */
             const char *ch = mname[m];
             if (m == M_HYBRID || m == M_HYBRID_ST) {
-                int c = nrv_hybrid_choose(prof[i].rows, prof[i].cols, (int)prof[i].calls);
+                int c = (prof[i].bp ? nrv_hybrid_choose_bp : nrv_hybrid_choose)(prof[i].rows, prof[i].cols, (int)prof[i].calls);
                 ch = prof[i].bp ? ((c == NRV_CPL_LOOSE_DMA || c == NRV_CPL_LOOSE_RES) ? "LOOSE_DMA" : "TIGHT")
                                 : nrv_cpl_name[c];
             }
