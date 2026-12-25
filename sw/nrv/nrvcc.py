@@ -770,10 +770,14 @@ class Nest(object):
         for L in inner:
             if any(L.var in l for l in self.y_ref.lin):
                 return None
+        if not add and any(all(l.get(L.var, "0") == "0" for l in self.y_ref.lin) for L in outer):
+            return None                                     # e.g. a repeat loop: the last value counts, not the sum
         yr = self.y_ref
         ey = yr.element({L.var: L.lo.text for L in outer + inner})
         decl, ea, eb = self.nest_init("nrv_q", outer, inner, a, b, lambda q, L: yr.stride(L), "NRV__TY(&%s)" % ey, add)
         cond = "nrv_q.ty != NRV_NONE && nrv_q.ta != NRV_NONE && nrv_q.tx != NRV_NONE"
+        if not add:
+            cond += " && nrv__once(&nrv_q, %d)" % len(outer)
         same = ""
         if accu is not None:
             # the accumulator must be as wide as the output, else the sum could be cut off in between

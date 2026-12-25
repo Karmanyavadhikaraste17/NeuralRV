@@ -23,6 +23,9 @@ static void round_(int force)
     nrv_force(force);
 #define A2(t, n) (const t (*)[n])(const void *)
     matmul_c(A2(int8_t, 32)a, A2(int8_t, 16)b, (int32_t (*)[16])o1); matmul_nrv(A2(int8_t, 32)a, A2(int8_t, 16)b, (int32_t (*)[16])o2); SAME("matmul");
+    int times = (int)(rnd() % 5), step = (int)(rnd() % 20);
+    repeat_c(A2(int8_t, 32)a, A2(int8_t, 16)b, (int32_t (*)[16])o1, times); repeat_nrv(A2(int8_t, 32)a, A2(int8_t, 16)b, (int32_t (*)[16])o2, times); SAME("repeat");
+    overlapped_c(A2(int8_t, 32)a, A2(int8_t, 16)b, o1, step); overlapped_nrv(A2(int8_t, 32)a, A2(int8_t, 16)b, o2, step); SAME("overlapped");
     if (matmul_ikj_c(a, (uint8_t *)b, o1, 9, 13, 21) != matmul_ikj_nrv(a, (uint8_t *)b, o2, 9, 13, 21)) { printf("MISMATCH loop variables\n"); bad++; }
     SAME("matmul_ikj");
     matvec_c(A2(int8_t, 40)a, u.s, o1); matvec_nrv(A2(int8_t, 40)a, u.s, o2); SAME("matvec");

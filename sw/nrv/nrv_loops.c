@@ -92,3 +92,18 @@ int nrv__stream_fill(nrv_stream_t *s)
     s->done += size;
     return 1;
 }
+
+int nrv__once(const nrv_nest_t *q, int n)
+{
+    for (int i = 0; i < n; i++) {
+        uint32_t step = (uint32_t)(q->d[i].sy < 0 ? -q->d[i].sy : q->d[i].sy), reach = 0;
+        if (q->d[i].n < 2) continue;
+        for (int j = 0; j < n; j++) {                   /* how far the loops with smaller steps can move the output */
+            uint32_t other = (uint32_t)(q->d[j].sy < 0 ? -q->d[j].sy : q->d[j].sy);
+            if (j != i && q->d[j].n > 1 && (other < step || (other == step && j < i)))
+                reach += other * (uint32_t)(q->d[j].n - 1);
+        }
+        if (step <= reach) return 0;
+    }
+    return 1;
+}

@@ -209,3 +209,28 @@ void F(nested)(const int8_t *a, const int8_t *x, int32_t *y)
         y[i] = s ^ energy(a + i, 600);
     }
 }
+/* stream, not whole: the loop over the frames writes the same outputs again, the last frame counts */
+void F(repeat)(const int8_t A[16][32], const int8_t B[32][16], int32_t C[16][16], int times)
+{
+#pragma nrv
+    for (int f = 0; f < times; f++)
+        for (int i = 0; i < 16; i++)
+            for (int j = 0; j < 16; j++) {
+                int32_t s = 0;
+                for (int k = 0; k < 32; k++)
+                    s += A[i][k] * B[k][j];
+                C[i][j] = s;
+            }
+}
+/* whole, but outputs overlap when step < 16: decided when it runs */
+void F(overlapped)(const int8_t A[16][32], const int8_t B[32][16], int32_t *y, int step)
+{
+#pragma nrv
+    for (int i = 0; i < 16; i++)
+        for (int j = 0; j < 16; j++) {
+            int32_t s = 0;
+            for (int k = 0; k < 32; k++)
+                s += A[i][k] * B[k][j];
+            y[i * step + j] = s;
+        }
+}

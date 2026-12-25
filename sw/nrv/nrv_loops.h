@@ -48,6 +48,10 @@ static inline int nrv__stream(nrv_stream_t *s)
 static inline int nrv__steps(int range, int step) { return range <= 0 ? 0 : (int)(((unsigned)range + (unsigned)step - 1u) / (unsigned)step); }
 static inline int nrv__trips(int n) { return n < 0 ? 0 : n; }
 
+/* 1: the first n loops of the nest never write the same output twice. For Y = sum the C loop keeps the last
+ * value, the library would add them all. */
+int nrv__once(const nrv_nest_t *q, int n);
+
 /* links the optional parts of the library that these operand types and loops can use */
 #define NRV__LINK_FOR(ta, tx, sums) do { NRV__LINK(ta, tx); if ((sums) > 1) nrv__use_columns(); } while (0)
 #endif
