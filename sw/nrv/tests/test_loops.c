@@ -25,6 +25,10 @@ static void round_(int force)
     matmul_c(A2(int8_t, 32)a, A2(int8_t, 16)b, (int32_t (*)[16])o1); matmul_nrv(A2(int8_t, 32)a, A2(int8_t, 16)b, (int32_t (*)[16])o2); SAME("matmul");
     int times = (int)(rnd() % 5), step = (int)(rnd() % 20);
     repeat_c(A2(int8_t, 32)a, A2(int8_t, 16)b, (int32_t (*)[16])o1, times); repeat_nrv(A2(int8_t, 32)a, A2(int8_t, 16)b, (int32_t (*)[16])o2, times); SAME("repeat");
+    repeat_element_c((const int8_t (*)[24][40])(const void *)a, b, o1); repeat_element_nrv((const int8_t (*)[24][40])(const void *)a, b, o2); SAME("repeat_element");
+    scaled_element_c(A2(int8_t, 40)a, b, o1); scaled_element_nrv(A2(int8_t, 40)a, b, o2); SAME("scaled_element");
+    for (int i = 0; i < 4096; i++) v.s[i] = (int16_t)(v.s[i] / 40);      /* the sums must fit int32_t */
+    float_sum_c(A2(int16_t, 40)u.s, v.s, o1); float_sum_nrv(A2(int16_t, 40)u.s, v.s, o2); SAME("float_sum");
     overlapped_c(A2(int8_t, 32)a, A2(int8_t, 16)b, o1, step); overlapped_nrv(A2(int8_t, 32)a, A2(int8_t, 16)b, o2, step); SAME("overlapped");
     if (matmul_ikj_c(a, (uint8_t *)b, o1, 9, 13, 21) != matmul_ikj_nrv(a, (uint8_t *)b, o2, 9, 13, 21)) { printf("MISMATCH loop variables\n"); bad++; }
     SAME("matmul_ikj");

@@ -12,6 +12,9 @@ typedef struct { int id; int16_t s[LEN + LAGS]; } frame_t;
 #define F(x) x##_c
 #endif
 #define BOTH(ret, x, args) ret x##_c args; ret x##_nrv args
+BOTH(void, repeat_element, (const int8_t A[3][24][40], const int8_t x[40], int32_t y[24]));
+BOTH(void, scaled_element, (const int8_t A[24][40], const int8_t x[40], int32_t y[24]));
+BOTH(void, float_sum, (const int16_t A[24][40], const int16_t x[40], int32_t y[24]));
 BOTH(void, repeat, (const int8_t A[16][32], const int8_t B[32][16], int32_t C[16][16], int times));
 BOTH(void, overlapped, (const int8_t A[16][32], const int8_t B[32][16], int32_t *y, int step));
 BOTH(void, matmul, (const int8_t A[16][32], const int8_t B[32][16], int32_t C[16][16]));

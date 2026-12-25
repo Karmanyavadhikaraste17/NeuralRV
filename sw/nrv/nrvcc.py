@@ -780,9 +780,9 @@ class Nest(object):
             cond += " && nrv__once(&nrv_q, %d)" % len(outer)
         same = ""
         if accu is not None:
-            # the accumulator must be as wide as the output, else the sum could be cut off in between
+            # the accumulator must have the type of the output, else the sum could be cut off or rounded in between
             ty = self.locals.get(accu)
-            same = " && sizeof(%s) == sizeof(%s)" % (ty if ty else accu, ey)
+            same = " && NRV__TY((__typeof__(%s) *)0) == NRV__TY(&%s)" % (ty if ty else accu, ey)
         done = "".join("        %s = %s;\n" % (L.var, self.after(L)) for L in outer + inner if L.outside)
         if accu is not None and accu not in self.locals:
             last = {L.var: self.last(L) for L in outer + inner}
@@ -823,7 +823,8 @@ class Nest(object):
             if perfect:
                 raise No("`%s` is summed over inner loops that also move it, next to other statements" % target.text)
             if target.op != "id":
-                Ref(target, self.vars, self.changed)
+                at0 = {L.var: L.lo.text for L in outer + inner}
+                elem = Ref(target, self.vars, self.changed).element(at0)    # the loop variables are not declared yet
             for r in self.stores:
                 w = strip(r)
                 while w.op in ("[]", "()", "u*", "+", "-", "cast"):
@@ -835,7 +836,7 @@ class Nest(object):
             self.y_ref = None
             decl, ea, eb = self.nest_init("nrv_q", outer, inner, a, b, lambda q, L: "0", "NRV_NONE", 0)
             t = target.text
-            ty = "NRV__TY((__typeof__(%s) *)0)" % (self.locals.get(t) if target.op == "id" and t in self.locals else t)
+            ty = "NRV__TY((__typeof__(%s) *)0)" % (elem if target.op != "id" else self.locals.get(t, t))
             writes = {}
             for r in self.stores:
                 try:

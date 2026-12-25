@@ -234,3 +234,36 @@ void F(overlapped)(const int8_t A[16][32], const int8_t B[32][16], int32_t *y, i
             y[i * step + j] = s;
         }
 }
+/* stream: like repeat, but the output itself is the accumulator */
+void F(repeat_element)(const int8_t A[3][24][40], const int8_t x[40], int32_t y[24])
+{
+#pragma nrv
+    for (int f = 0; f < 3; f++)
+        for (int i = 0; i < 24; i++) {
+            y[i] = 0;
+            for (int k = 0; k < 40; k++)
+                y[i] += A[f][i][k] * x[k];
+        }
+}
+/* stream: the output is changed after the sum */
+void F(scaled_element)(const int8_t A[24][40], const int8_t x[40], int32_t y[24])
+{
+#pragma nrv
+    for (int i = 0; i < 24; i++) {
+        y[i] = 0;
+        for (int k = 0; k < 40; k++)
+            y[i] += A[i][k] * x[k];
+        y[i] >>= 3;
+    }
+}
+/* whole, but plain C when it runs: a float accumulator rounds where an integer does not */
+void F(float_sum)(const int16_t A[24][40], const int16_t x[40], int32_t y[24])
+{
+#pragma nrv
+    for (int i = 0; i < 24; i++) {
+        float s = 0;
+        for (int k = 0; k < 40; k++)
+            s += A[i][k] * x[k];
+        y[i] = s;
+    }
+}
