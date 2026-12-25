@@ -3,6 +3,7 @@
  *
  * Runs on hart 0 of soc_top_pipeline. Checks:
  *   T1  RV32IM ALU / MUL / DIV / byte+half loads/stores
+ * Slot 4 may hold the legacy array or the NPU v2 (NRV_NPU_V2); T2, T3, T4, T6 run the same sums on the one that is there.
  *   T2  NPU 4x4 GEMV, buffer A, signed non-uniform data, no bias/act
  *   T3  NPU 4x4 GEMV, buffer B, with bias + ReLU
  *   T4  NPU back-to-back commands (A then B), checks both results
@@ -37,6 +38,19 @@
 #define NPU_CTRL          REG32(NPU_BASE + 0x800)
 #define NPU_STATUS        REG32(NPU_BASE + 0x804)
 #define NPU_PERF_ACT_LO   REG32(NPU_BASE + 0x810)
+
+/* NPU v2 (sdk/include/nrv_vmm_regs.h). "Buffer" b is word 4*b of its weight memory and word b of its input memory. */
+#define V2_ID        0x4E525632u
+#define V2_CTRL      REG32(NPU_BASE + 0x008)
+#define V2_STATUS    REG32(NPU_BASE + 0x00C)
+#define V2_ROWEN     REG32(NPU_BASE + 0x010)
+#define V2_KT        REG32(NPU_BASE + 0x014)
+#define V2_WBASE     REG32(NPU_BASE + 0x018)
+#define V2_XBASE     REG32(NPU_BASE + 0x020)
+#define V2_SEQ_CYC   REG32(NPU_BASE + 0x080)
+#define V2_ACC(r)    REG32(NPU_BASE + 0x100 + ((uint32_t)(r) << 2))
+#define V2_WMEM(i)   REG32(NPU_BASE + 0x400 + ((uint32_t)(i) << 2))
+#define V2_XMEM(i)   REG32(NPU_BASE + 0x800 + ((uint32_t)(i) << 2))
 
 #define NPU_START   (1u << 0)
 #define NPU_BUFSEL  (1u << 1)
@@ -77,7 +91,9 @@ static uint32_t pack4(int8_t a, int8_t b, int8_t c, int8_t d) {
            ((uint32_t)(uint8_t)c << 16) | ((uint32_t)(uint8_t)d << 24);
 }
 
-static void npu_wait(void) { while (NPU_STATUS & 1u) { } }
+static int v2;                 /* 1: slot 4 is the NPU v2 */
+
+static uint32_t npu_active(void) { return v2 ? V2_SEQ_CYC : NPU_PERF_ACT_LO; }
 
 /* Software reference: y[r] = sum_c W[r][c]*x[c] (+bias, ReLU) */
 static void ref4(const int8_t W[4][4], const int8_t x[4], const int32_t *b, int relu, int32_t y[4]) {
@@ -90,9 +106,35 @@ static void ref4(const int8_t W[4][4], const int8_t x[4], const int32_t *b, int 
 }
 
 static void npu_load(int buf, const int8_t W[4][4], const int8_t x[4], const int32_t *b) {
-    for (int r = 0; r < 4; r++) NPU_W(buf, r) = pack4(W[r][0], W[r][1], W[r][2], W[r][3]);
-    NPU_ACT(buf) = pack4(x[0], x[1], x[2], x[3]);
+    for (int r = 0; r < 4; r++) {
+        uint32_t w = pack4(W[r][0], W[r][1], W[r][2], W[r][3]);
+        if (v2) V2_WMEM(4 * buf + r) = w; else NPU_W(buf, r) = w;
+    }
+    uint32_t xw = pack4(x[0], x[1], x[2], x[3]);
+    if (v2) { V2_XMEM(buf) = xw; return; }
+    NPU_ACT(buf) = xw;
     for (int c = 0; c < 4; c++) NPU_BIAS(buf, c) = b ? (uint32_t)b[c] : 0u;
+}
+
+/* v2 keeps one result: start and read follow each other; bias and ReLU belong to its 8-bit output path, so they are added here */
+static void npu_start(int buf, int bias, int relu) {
+    if (!v2) {
+        NPU_CTRL = NPU_START | (buf ? NPU_BUFSEL : 0) | (bias ? NPU_BIAS_EN : 0) | (relu ? NPU_RELU : 0);
+        return;
+    }
+    V2_STATUS = 2u;                    /* clear DONE */
+    V2_ROWEN = 0xF; V2_KT = 1; V2_WBASE = 4u * (uint32_t)buf; V2_XBASE = (uint32_t)buf;
+    V2_CTRL = 3u;                      /* START, clear the accumulators, W8A8 */
+}
+
+static void npu_result(int buf, const int32_t *b, int relu, int32_t y[4]) {
+    if (v2) while (!(V2_STATUS & 2u)) { }
+    else    while (NPU_STATUS & 1u) { }
+    for (int r = 0; r < 4; r++) {
+        int32_t a = (int32_t)(v2 ? V2_ACC(r) : NPU_OUT(buf, r));
+        if (v2) { if (b) a += b[r]; if (relu && a < 0) a = 0; }
+        y[r] = a;
+    }
 }
 
 /* volatile so the compiler cannot constant-fold the ALU checks */
@@ -135,11 +177,13 @@ int main(void) {
     static const int8_t W2[4][4] = {{1, -2, 3, -4}, {5, 6, -7, 8}, {-9, 10, 11, -12}, {127, -128, 64, -1}};
     static const int8_t X2[4] = {3, -1, 2, 7};
     int32_t ref[4], got[4];
+    NPU_W(0, 0) = 0;                   /* a weight of the legacy array, the read-only ID of v2 */
+    v2 = NPU_W(0, 0) == V2_ID;
     ref4(W2, X2, 0, 0, ref);
     npu_load(0, W2, X2, 0);
-    NPU_CTRL = NPU_START;
-    npu_wait();
-    for (int i = 0; i < 4; i++) { got[i] = (int32_t)NPU_OUT(0, i); check(2, got[i] == ref[i]); }
+    npu_start(0, 0, 0);
+    npu_result(0, 0, 0, got);
+    for (int i = 0; i < 4; i++) check(2, got[i] == ref[i]);
     MBOX[MB_T2_OUT0] = (uint32_t)got[0];
 
     /* ---------------- T3: NPU buffer B, bias + ReLU ---------------- */
@@ -148,21 +192,23 @@ int main(void) {
     static const int32_t B3[4] = {100, -50, 7, -1000};
     ref4(W3, X3, B3, 1, ref);
     npu_load(1, W3, X3, B3);
-    NPU_CTRL = NPU_START | NPU_BUFSEL | NPU_BIAS_EN | NPU_RELU;
-    npu_wait();
-    for (int i = 0; i < 4; i++) check(3, (int32_t)NPU_OUT(1, i) == ref[i]);
+    npu_start(1, 1, 1);
+    npu_result(1, B3, 1, got);
+    for (int i = 0; i < 4; i++) check(3, got[i] == ref[i]);
 
-    /* ---------------- T4: queued A then B ---------------- */
+    /* ---------------- T4: queued A then B (v2 has no queue: both loaded, then one after the other) ---------------- */
     {
-        int32_t rA[4], rB[4];
+        int32_t rA[4], rB[4], gA[4], gB[4];
         ref4(W3, X2, 0, 0, rA);
         ref4(W2, X3, B3, 0, rB);
         npu_load(0, W3, X2, 0);
         npu_load(1, W2, X3, B3);
-        NPU_CTRL = NPU_START;
-        NPU_CTRL = NPU_START | NPU_BUFSEL | NPU_BIAS_EN;
-        npu_wait();
-        for (int i = 0; i < 4; i++) { check(4, (int32_t)NPU_OUT(0, i) == rA[i]); check(4, (int32_t)NPU_OUT(1, i) == rB[i]); }
+        npu_start(0, 0, 0);
+        if (v2) npu_result(0, 0, 0, gA);
+        npu_start(1, 1, 0);
+        npu_result(1, B3, 0, gB);
+        if (!v2) npu_result(0, 0, 0, gA);
+        for (int i = 0; i < 4; i++) { check(4, gA[i] == rA[i]); check(4, gB[i] == rB[i]); }
     }
     GPIO_OUT = 0x3;
 
@@ -212,9 +258,9 @@ int main(void) {
     MBOX[MB_SW_CYC] = t1 - t0;
     MBOX[MB_SW_INSTR] = n1 - n0;
 
-    uint32_t p0 = NPU_PERF_ACT_LO;
+    uint32_t p0 = npu_active();
     t0 = rdcycle(); n0 = rdinstret();
-    for (int rb = 0; rb < 4; rb++) {
+    for (int rb = 0; !v2 && rb < 4; rb++) {
         int32_t acc[4] = {0, 0, 0, 0};
         for (int cb = 0; cb < 4; cb++) {
             int buf = cb & 1;
@@ -224,15 +270,29 @@ int main(void) {
             }
             NPU_ACT(buf) = pack4(GX[cb * 4], GX[cb * 4 + 1], GX[cb * 4 + 2], GX[cb * 4 + 3]);
             NPU_CTRL = NPU_START | (buf ? NPU_BUFSEL : 0);
-            npu_wait();
+            while (NPU_STATUS & 1u) { }
             for (int r = 0; r < 4; r++) acc[r] += (int32_t)NPU_OUT(buf, r);
         }
         for (int r = 0; r < 4; r++) GY_npu[rb * 4 + r] = acc[r];
     }
+    if (v2) {                          /* one job of 4 steps per 4 rows, the inputs loaded once */
+        V2_ROWEN = 0xF; V2_KT = 4; V2_WBASE = 0; V2_XBASE = 0;
+        for (int cb = 0; cb < 4; cb++) V2_XMEM(cb) = pack4(GX[cb * 4], GX[cb * 4 + 1], GX[cb * 4 + 2], GX[cb * 4 + 3]);
+        for (int rb = 0; rb < 4; rb++) {
+            for (int cb = 0; cb < 4; cb++)
+                for (int r = 0; r < 4; r++) {
+                    const int8_t *w = &GW[rb * 4 + r][cb * 4];
+                    V2_WMEM(4 * cb + r) = pack4(w[0], w[1], w[2], w[3]);
+                }
+            V2_STATUS = 2u;
+            V2_CTRL = 3u;
+            npu_result(0, 0, 0, &GY_npu[rb * 4]);
+        }
+    }
     t1 = rdcycle(); n1 = rdinstret();
     MBOX[MB_NPU_CYC] = t1 - t0;
     MBOX[MB_NPU_INSTR] = n1 - n0;
-    MBOX[MB_NPU_ACTIVE] = NPU_PERF_ACT_LO - p0;
+    MBOX[MB_NPU_ACTIVE] = npu_active() - p0;
     for (int r = 0; r < 16; r++) check(6, GY_npu[r] == GY_sw[r]);
 
     /* ---------------- T9: data-movement cost measurements ---------------- */

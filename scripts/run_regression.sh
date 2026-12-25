@@ -116,6 +116,10 @@ if [ $RUN_SOC -eq 1 ]; then
         IV="$IV -DNEURALRV_QUARTUS_BRAM"
         run_tb tb_soc_top_quartus_bram tb_soc_top_pipeline "$ROOT/sim/tb_soc_top_pipeline.v" "${RTL[@]}"
         IV="$IV_SAVE"
+        # the same firmware on the chip with the NPU v2: this image is what run 8 shows first on the board
+        IV="$IV -DNRV_NPU_V2"
+        run_tb tb_soc_top_npu_v2 tb_soc_top_pipeline "$ROOT/sim/tb_soc_top_pipeline.v" "${RTL[@]}" "${V2_RTL[@]}"
+        IV="$IV_SAVE"
         grep -E "GEMV|speed-up" tb_soc_top_pipeline.log 2>/dev/null | sed 's/^/     /'
     else
         if grep -q "no RISC-V GCC" fw_build.log; then
