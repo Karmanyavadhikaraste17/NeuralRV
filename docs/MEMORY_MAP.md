@@ -172,9 +172,8 @@ enable never hangs the bus. Never gate a block while it computes.
 | 0x24 | ROW_COUNT | 0 or 1 = single row |
 
 Configuration writes are ignored while BUSY. Memory, the NPU buffers and SDRAM take bursts; every other slave
-takes single words only, and a DMA row of 2 or more words to it ends with DECERR and an error flag. `dma_irq = DONE & IRQ_EN` drives
-the CPUs' `npu_irq` input, which is what the custom `npu.wait` instruction
-waits on.
+takes single words only, and a DMA row of 2 or more words to it ends with DECERR and an error flag. `dma_irq = DONE & IRQ_EN` is bit 2 of
+the interrupt block. `npu.wait` does not use it: it waits while the DMA is busy.
 
 ## 5. CSRs (per hart, `rtl/csr.v`)
 `mstatus 0x300`, `misa 0x301` (RO, RV32IM), `mie 0x304`, `mtvec 0x305`,
@@ -196,7 +195,7 @@ instruction (mcause 2: unknown major opcode or 16-bit encoding).
 | funct3 | Mnemonic | Effect |
 |---|---|---|
 | 000 | `npu.start rs1, rs2, imm` | DMA start: src = rs1, dst = rs2, cfg = imm (length = imm[15:0], burst = imm[7:0]); IRQ forced on |
-| 001 | `npu.wait` | repeats itself until `dma_irq` is high; interrupts are taken meanwhile (since 25 Dec 2026; it used to stall in ID and block them) |
+| 001 | `npu.wait` | repeats itself while a DMA transfer runs, with or without IRQ_EN; interrupts are taken meanwhile. Since 25 Dec 2026; older bitstreams wait for `dma_irq`, block interrupts, and hang without one |
 | 010 | `npu.swap` | decoded, output not connected (no effect) |
 
 Before the Dec 2026 DMA fix, `npu.wait` after `npu.start` deadlocked unless

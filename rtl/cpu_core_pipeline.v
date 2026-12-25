@@ -13,7 +13,7 @@
 //                - rst_n: Asynchronous active-low reset
 // Interfaces:    - AXI4 Instruction Master (Read-only burst refill via L1 I-Cache)
 //                - AXI4 Data Master (Read/write burst refill & MMIO via L1 D-Cache)
-//                - External Interrupts (ext_irq, tmr_irq, npu_irq)
+//                - External Interrupts (ext_irq, tmr_irq)
 //                - Custom Coprocessor / NPU Trigger Interface
 //                - 64-bit Hardware Performance Counters (cycle_count, instr_count)
 // Low power:     WFI (0x10500073) parks the hart: fetch stops, bubbles are
@@ -99,7 +99,7 @@ module cpu_core_pipeline #(
     // =========================================================================
     input  wire                ext_irq,     // External peripheral interrupt
     input  wire                tmr_irq,     // Core timer interrupt
-    input  wire                npu_irq,     // NPU accelerator completion interrupt
+    input  wire                dma_busy,    // a DMA transfer is running or about to start (npu.wait)
     
     // =========================================================================
     // Custom Coprocessor (NPU DMA & Barrier) Hardware Triggers
@@ -560,10 +560,12 @@ module cpu_core_pipeline #(
                                             (ex_actual_taken && (idex_pred_target != ex_actual_target)));
     
     // Assert pipeline flush when branch resolution contradicts earlier speculative prediction
-    // npu.wait (reworked 25 Dec 2026): while npu_irq is low the instruction jumps to itself. It used to stall in
-    // ID, where no interrupt could be taken, and hung for ever when no DMA was running.
+    // npu.wait (reworked 25 Dec 2026): while a DMA transfer runs the instruction jumps to itself. It used to
+    // stall in ID until the DMA interrupt line rose: no other interrupt was taken, and it hung for ever when no
+    // transfer was running or when the last one had been started without IRQ_EN (libnrv does that).
+    // npu_start_pulse covers an npu.start directly in front, which the DMA shows one cycle later.
     // Test: sim/soc_directed (npu_wait).
-    wire npu_wait_retry    = idex_valid && idex_npu_wait_trigger && !npu_irq;
+    wire npu_wait_retry    = idex_valid && idex_npu_wait_trigger && (dma_busy || npu_start_pulse);
     assign ex_flush        = idex_valid && !stall_idex_exmem && (ex_mispredict || npu_wait_retry) && !trap_take;
     assign ex_flush_target = npu_wait_retry ? idex_pc : ex_actual_taken ? ex_actual_target : idex_pc_plus4;
     assign ex_update_en    = ENABLE_BRANCH_PREDICTOR && idex_valid && !stall_idex_exmem && ex_is_branch && !trap_take;

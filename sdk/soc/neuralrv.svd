@@ -707,7 +707,7 @@
     </peripheral>
     <peripheral>
       <name>DMA</name>
-      <description>AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows). Also startable with the custom-0 npu.start instruction. DONE &amp; IRQ_EN drives the cores' npu_irq input (used by npu.wait), not the CSR file.</description>
+      <description>AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows). Also startable with the custom-0 npu.start instruction. npu.wait waits while it is busy; DONE &amp; IRQ_EN is bit 2 of TIMER.IRQ_PENDING.</description>
       <baseAddress>0x80006000</baseAddress>
       <addressBlock><offset>0x0</offset><size>0x1000</size><usage>registers</usage></addressBlock>
       <registers>
@@ -725,7 +725,7 @@
             </field>
             <field>
               <name>IRQ_EN</name>
-              <description>Drive npu_irq when DONE</description>
+              <description>Raise the DMA interrupt (TIMER.IRQ_PENDING bit 2) when DONE</description>
               <bitOffset>1</bitOffset><bitWidth>1</bitWidth>
             </field>
             <field>

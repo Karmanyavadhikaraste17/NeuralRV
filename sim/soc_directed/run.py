@@ -68,7 +68,7 @@ def cases():
         lambda r: "" if (r["M"][0], r["M"][2], r["M"][4]) == (11, 3, 2) and [r["M"][i] - r["M"][6] for i in (1, 3, 5)] == [0, 4, 8] \
         else f"causes {r['M'][0]}, {r['M'][2]}, {r['M'][4]}"
     yield "interrupt in the same cycle as MRET", "irq_on_mret", dict(N=120), 200000, m(120, 0, 0)
-    yield "npu.wait: waits for its own DMA, can be interrupted", "npu_wait", {}, 60000, m(0x50, 0x50, 0x50, 7)
+    yield "npu.wait: waits for its own DMA, can be interrupted", "npu_wait", {}, 60000, m(0x50, 0x50, 0x50, 7, 2)
     for unit in ("TIMER", "UART", "PMU", "GPIO", "SEG7"):
         for acc, text in (("lw t4,0(a1)", "read"), ("sw zero,8(a1)" if unit != "UART" else "sw zero,12(a1)", "write")):
             yield f"{unit} {text} at every distance from a DMA start", "access_during_dma", \

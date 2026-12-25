@@ -38,7 +38,7 @@ module tb_cpu_random;
         .M_D_WVALID(w_valid), .M_D_WREADY(w_ready), .M_D_BRESP(2'd0), .M_D_BVALID(b_valid), .M_D_BREADY(b_ready), .M_D_BID(4'd0),
         .M_D_ARADDR(ar_addr), .M_D_ARLEN(ar_len), .M_D_ARVALID(ar_valid), .M_D_ARREADY(ar_ready), .M_D_RDATA(r_data),
         .M_D_RRESP(2'd0), .M_D_RLAST(r_last), .M_D_RVALID(r_valid), .M_D_RREADY(r_ready),
-        .ext_irq(1'b0), .tmr_irq(timer_irq), .npu_irq(1'b0), .halt_req(halt));
+        .ext_irq(1'b0), .tmr_irq(timer_irq), .dma_busy(1'b0), .halt_req(halt));
 
     initial begin
         if (!$value$plusargs("seed=%d", seed)) seed = 1;

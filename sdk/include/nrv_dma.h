@@ -6,7 +6,10 @@
  * SRC_STRIDE/DST_STRIDE bytes between rows. nrv_dma_copy() splits any length into
  * 255-word bursts. The engine can also be started with the custom-0 `npu.start`
  * instruction (NRV_DMA_START) and waited for with `npu.wait` (NRV_DMA_WAIT), which
- * waits until DONE & IRQ_EN; interrupts are still taken.
+ * waits while a transfer runs; interrupts are still taken.
+ *
+ * There is one DMA. nrv_dma_*() and libnrv start their own transfers: a transfer of your own must be finished before
+ * you call them if you wait for its interrupt or its DONE flag, because the next start clears both.
  *
  * @note The L1 D-caches are write-through, no-write-allocate and NOT coherent with
  * the DMA: after a DMA writes memory the CPU may still hold stale lines for the
@@ -43,7 +46,7 @@ static inline int nrv_dma_busy(void) { return (NRV_DMA_STATUS & NRV_DMA_STATUS_B
 #define NRV_DMA_START(src, dst, cfg) \
     __asm__ volatile(".insn s 0x0B, 0, %1, %2(%0)" \
                      :: "r"((uint32_t)(uintptr_t)(src)), "r"((uint32_t)(uintptr_t)(dst)), "i"(cfg) : "memory")
-/** Wait until the DMA-done interrupt line (DONE & IRQ_EN) is high. */
+/** Wait until no DMA transfer runs. */
 #define NRV_DMA_WAIT() __asm__ volatile(".insn s 0x0B, 1, x0, 0(x0)" ::: "memory")
 /** npu.swap pulse (decoded, not connected in the SoC). */
 #define NRV_NPU_SWAP() __asm__ volatile(".insn s 0x0B, 2, x0, 0(x0)" ::: "memory")

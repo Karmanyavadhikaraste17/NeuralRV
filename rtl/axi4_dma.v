@@ -114,7 +114,8 @@ module axi4_dma #(
     input  wire [31:0]            custom_src,          // Hardware source address override
     input  wire [31:0]            custom_dst,          // Hardware destination address override
     input  wire [31:0]            custom_cfg,          // Hardware configuration/length override
-    output wire                   irq                  // DMA transfer completion interrupt
+    output wire                   irq,                 // DMA transfer completion interrupt
+    output wire                   busy                 // transfer running or about to start (npu.wait)
 );
 
     // -------------------------------------------------------------------------
@@ -152,9 +153,9 @@ module axi4_dma #(
     // The enable is now latched when a transfer starts.
     reg  irq_en_latched;
     reg  m_start_pulse;
-    // DONE of the previous transfer must not be visible once the next start has been given: npu.wait directly
-    // behind npu.start used to fall through (fix 25 Dec 2026).
-    assign irq = reg_status[1] && irq_en_latched && !ctrl_start && !m_start_pulse;
+    assign irq = reg_status[1] && irq_en_latched;
+    // for npu.wait: from the START write, or one cycle after npu.start, to the end of the last row (registers only)
+    assign busy = reg_status[0] || reg_control[0] || m_start_pulse;
 
     reg m_done_pulse;
     reg m_row_done_pulse;

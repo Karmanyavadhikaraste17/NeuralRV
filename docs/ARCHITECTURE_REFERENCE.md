@@ -104,7 +104,7 @@
 │  INTERRUPT WIRES:                                                     │
 │    u_timer.irq  ──→ cpu0.tmr_irq, cpu1.tmr_irq                       │
 │    u_uart.irq   ──→ cpu0.ext_irq                                     │
-│    u_dma.irq    ──→ cpu0.npu_irq, cpu1.npu_irq                       │
+│    u_dma.busy   ──→ cpu0.dma_busy, cpu1.dma_busy                     │
 │    WHY: Hardware alerts CPU to stop polling and handle the event.     │
 └─────────────────────────────────────────────────────────────────────────┘
 ```

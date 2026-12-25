@@ -59,7 +59,7 @@
 //      - 4x4 INT8 weight-stationary MAC array (4 MAC/cycle, row-parallel /
 //        column-serial) with 2 KB ping-pong local RAM. Its done pulse is latched
 //        in the PLIC-lite (timer slave +0x100) and can raise MEIP (Dec 2026);
-//        the cores' npu_irq input (npu.wait barrier) still carries dma_irq.
+//        npu.wait looks at the busy signal of the DMA.
 //      - AXI4 DMA engine, programmed through MMIO (S13 @ 0x8000_6000) or triggered
 //        by the CPU custom instruction (opcode 0x0B) sideband.
 //
@@ -292,7 +292,7 @@ module soc_top_pipeline #(
     wire [31:0] custom_dma_src = npu_start_pulse_0 ? custom_dma_src_0 : custom_dma_src_1;
     wire [31:0] custom_dma_dst = npu_start_pulse_0 ? custom_dma_dst_0 : custom_dma_dst_1;
     wire [31:0] custom_dma_cfg = npu_start_pulse_0 ? custom_dma_cfg_0 : custom_dma_cfg_1;
-    wire dma_irq;
+    wire dma_irq, dma_busy;
     // Machine external interrupt (MEIP) = UART RX | NPU done | DMA done, each
     // maskable in the PLIC-lite block inside the timer slave (0x8000_2100/_2104).
     // Reset enable = UART only (pre-Dec-2026 behaviour). See docs/MEMORY_MAP.md.
@@ -358,7 +358,8 @@ module soc_top_pipeline #(
         .custom_src(custom_dma_src),
         .custom_dst(custom_dma_dst),
         .custom_cfg(custom_dma_cfg),
-        .irq(dma_irq)
+        .irq(dma_irq),
+        .busy(dma_busy)
     );
 
     // S0: Data RAM
@@ -493,7 +494,7 @@ module soc_top_pipeline #(
         .M_D_BRESP(M0_BRESP), .M_D_BVALID(M0_BVALID), .M_D_BREADY(M0_BREADY), .M_D_BID(M0_BID),
         .M_D_ARADDR(M0_ARADDR), .M_D_ARLEN(M0_ARLEN), .M_D_ARSIZE(M0_ARSIZE), .M_D_ARBURST(M0_ARBURST), .M_D_ARVALID(M0_ARVALID), .M_D_ARREADY(M0_ARREADY),
         .M_D_RDATA(M0_RDATA), .M_D_RRESP(M0_RRESP), .M_D_RLAST(M0_RLAST), .M_D_RVALID(M0_RVALID), .M_D_RREADY(M0_RREADY),
-        .ext_irq(ext_irq_agg), .tmr_irq(timer_irq), .npu_irq(dma_irq),
+        .ext_irq(ext_irq_agg), .tmr_irq(timer_irq), .dma_busy(dma_busy),
         .cycle_count(cycle_count), .instr_count(instr_count),
         .halt_req(1'b0), .sleeping(cpu0_sleeping), .clk_gated(cpu0_clk_gated),
         .npu_start_pulse(npu_start_pulse_0), .npu_swap_pulse(), .custom_dma_src(custom_dma_src_0), .custom_dma_dst(custom_dma_dst_0), .custom_dma_cfg(custom_dma_cfg_0)
@@ -513,7 +514,7 @@ module soc_top_pipeline #(
         .M_D_BRESP(M1_BRESP), .M_D_BVALID(M1_BVALID), .M_D_BREADY(M1_BREADY), .M_D_BID(M1_BID),
         .M_D_ARADDR(M1_ARADDR), .M_D_ARLEN(M1_ARLEN), .M_D_ARSIZE(M1_ARSIZE), .M_D_ARBURST(M1_ARBURST), .M_D_ARVALID(M1_ARVALID), .M_D_ARREADY(M1_ARREADY),
         .M_D_RDATA(M1_RDATA), .M_D_RRESP(M1_RRESP), .M_D_RLAST(M1_RLAST), .M_D_RVALID(M1_RVALID), .M_D_RREADY(M1_RREADY),
-        .ext_irq(ext_irq_agg), .tmr_irq(timer_irq), .npu_irq(dma_irq),
+        .ext_irq(ext_irq_agg), .tmr_irq(timer_irq), .dma_busy(dma_busy),
         .cycle_count(), .instr_count(),
         .halt_req(cpu1_halt), .sleeping(cpu1_sleeping), .clk_gated(cpu1_clk_gated),
         .npu_start_pulse(npu_start_pulse_1), .npu_swap_pulse(), .custom_dma_src(custom_dma_src_1), .custom_dma_dst(custom_dma_dst_1), .custom_dma_cfg(custom_dma_cfg_1)

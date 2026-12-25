@@ -32,7 +32,7 @@ Dual 5-stage RV32IM_Zicsr SoC with 4x4 INT8 systolic NPU and AXI DMA (DE2-115 / 
 | NPU | `0x80003000` | axi4_npu_slave.v (rewritten Dec 2026), npu_systolic_array.v, npu_local_ram.v (4x4, INT8 in, INT32 acc) | 4x4 INT8 matrix-vector engine with two operand buffers (A @ +0x000, B @ +0x400). y[r] = act(sum_c W[r][c]*x[c] + (EN_BIAS ? bias[r] : 0)). Completion pulse is latched in TIMER.IRQ_PENDING.NPU and can raise MEIP (enable TIMER.IRQ_ENABLE.NPU); or poll STATUS.BUSY. |
 | SEG7 | `0x80004000` | seg7_driver.v, axi4_seg7_slave.v | 8-digit 7-segment driver (DE2-115 HEX0..HEX7, active-low outputs generated in RTL). |
 | PMU | `0x80005000` | axi4_pmu_slave.v, nrv_clk_gate.v, cpu_core_pipeline.v (WFI), soc_top_pipeline.v | Power-management unit (Dec 2026): per-block clock enables (NPU, DMA, SEG7, CPU1 halt), CPU0 sleep/active cycle counters for duty-cycle accounting, firmware-fed ENERGY_LEVEL/POLICY. FPGA build: block gates only affect accounting (CPU1 halt is a real pipeline clock enable); `NRV_ASIC: ICG cells. A bus access to a gated block auto-wakes it for 16 cycles. |
-| DMA | `0x80006000` | axi4_dma.v (register port connected Dec 2026) | AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows). Also startable with the custom-0 npu.start instruction. DONE & IRQ_EN drives the cores' npu_irq input (used by npu.wait), not the CSR file. |
+| DMA | `0x80006000` | axi4_dma.v (register port connected Dec 2026) | AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows). Also startable with the custom-0 npu.start instruction. npu.wait waits while it is busy; DONE & IRQ_EN is bit 2 of TIMER.IRQ_PENDING. |
 | L2STUB | `0x90000000` | l2_cache_mesi.v | Stub slave (placeholder) (reads return 0xDEADBEEF). |
 | USB | `0x60000000` | usb_controller.v | USB host controller stub (reads return 0xDEADBEEF). |
 | SDMMC | `0xA0000000` | sd_mmc_controller.v | SD/MMC stub (reads return 0xDEADBEEF). |
@@ -254,7 +254,7 @@ Power-management unit (Dec 2026): per-block clock enables (NPU, DMA, SEG7, CPU1 
 
 ## DMA (`0x80006000`)
 
-AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows). Also startable with the custom-0 npu.start instruction. DONE & IRQ_EN drives the cores' npu_irq input (used by npu.wait), not the CSR file.
+AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows). Also startable with the custom-0 npu.start instruction. npu.wait waits while it is busy; DONE & IRQ_EN is bit 2 of TIMER.IRQ_PENDING.
 
 | Offset | Register | Access | Reset | Description |
 |---|---|---|---|---|
@@ -274,7 +274,7 @@ AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows)
 | Bits | Field | Description |
 |---|---|---|
 | 0 | START | Start (self-clearing) |
-| 1 | IRQ_EN | Drive npu_irq when DONE |
+| 1 | IRQ_EN | Raise the DMA interrupt (TIMER.IRQ_PENDING bit 2) when DONE |
 | 2 | SOFT_RESET | Clears the registers; ignored while BUSY |
 
 **DMA.STATUS fields**
@@ -321,6 +321,6 @@ AXI4 memory-to-memory DMA (one row of 1..255 words per burst, optional 2-D rows)
 ## Custom instructions (opcode custom-0, 0x0B)
 
 - **nrv.dma** - `.insn s 0x0B, 0, rs2=dst, cfg(rs1=src)` - Start the DMA: src=rs1, dst=rs2, cfg=S-type imm12 sign-extended: length=cfg[15:0] (keep <=255), burst=cfg[7:0], [8]=dst FIXED, [9]=src FIXED; IRQ forced on. Same engine as the DMA registers.
-- **nrv.wait** - `.insn s 0x0B, 1, x0, 0(x0)` - Repeats itself until the core's npu_irq input (= DMA DONE & IRQ_EN) is high; interrupts are taken meanwhile (RTL before 25 Dec 2026 blocked them).
+- **nrv.wait** - `.insn s 0x0B, 1, x0, 0(x0)` - Repeats itself while a DMA transfer runs; interrupts are taken meanwhile. RTL before 25 Dec 2026 waits for DONE & IRQ_EN and blocks interrupts.
 - **nrv.swap** - `.insn s 0x0B, 2, x0, 0(x0)` - Ping-pong swap pulse (core output npu_swap_pulse; not connected at SoC level).
 - **wfi** - `0x10500073 (standard)` - Wait for interrupt (Dec 2026): stops fetch and clock-gates the drained core until |(mip & mie) != 0 (also with mstatus.MIE = 0). If the interrupt is taken, mepc = WFI + 4. PMU.SLEEP_* count the sleeping cycles.

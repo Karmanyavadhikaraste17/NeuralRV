@@ -153,7 +153,7 @@ flowchart TD
     UART -->|"uart_irq → ext_irq"| CPU0
     NPU -->|"npu_irq"| CPU0
     NPU -->|"npu_irq"| CPU1
-    DMA -->|"dma_irq → npu_irq"| CPU0
+    DMA -->|"dma_busy (npu.wait)"| CPU0
 
     style DUAL_CPU fill:#e8eaf6,stroke:#283593,stroke-width:3px
     style IMEM_PAIR fill:#fce4ec,stroke:#b71c1c,stroke-width:2px
