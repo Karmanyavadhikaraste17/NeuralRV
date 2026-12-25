@@ -14,6 +14,9 @@ Protocol (nothing is chosen on the test set):
      the cheapest cascade threshold that reach it on VALIDATION are chosen.
   4. Both run once on the official test list. Paired comparison on the same clips: exact McNemar test and a 95 %
      interval for the accuracy difference.
+Verdict, fixed in advance: at the target of 0 points, the cascade is worth it only if it keeps INT8 accuracy (95 % interval above -0.5
+points) AND needs less energy than the cheapest static model that keeps it too, AND less than INT8 on the INT8-only chip.
+Limits: one training run, post-training quantisation, INT4 depthwise layers do not exist in nrvc, the test set was used before.
 Energy = MACs x post-layout pJ/MAC (an estimate) plus 2 pJ per 32-bit access for the stored partial sums
 (45 nm table value, so this term is only an order of magnitude). A non-significant McNemar test does not prove equality: use the interval.
 """
@@ -31,7 +34,9 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "compiler"))
 from nrvc import golden, quantize  # noqa: E402
 from nrvc.frontend import load_onnx  # noqa: E402
 
-E8, E4 = 16.85, 8.96                 # pJ/MAC, SKY130 post-route (asic/README.md section 5)
+E8, E4 = 16.85, 8.96                 # pJ/MAC, SKY130 post-route v2.0, adaptive chip (asic/README.md section 5)
+E8_ONLY = 13.54                      # pJ/MAC of the INT8-only chip, same flow
+MARGIN_PP = 0.5                      # fixed before the run: a model "keeps" INT8 accuracy if the 95 % interval stays above -0.5 points
 E_WORD = 2.0                         # pJ per 32-bit SRAM access, 45 nm (sim/npu_v2/RESULTS.md section 3.2)
 TARGETS = (0.0, 0.0025, 0.005, 0.01)
 BATCH = 256
@@ -107,7 +112,7 @@ def study(width, D, a):
     Qb = build(bitplane=names[1:], cascade=dict(threshold=8))
     C = Qb.cascade
     r = golden.run_cascade(Qb, golden.quantize_input(Qb, Xv[0]), threshold=1 << 30)["macs"]
-    pj = lambda m: m["w8"] * E8 + m["bp2"] * E8 + m["w4"] * E4  # noqa: E731
+    pj = lambda m: m["w8"] * E8 + m["bp2"] * 2 * E4 + m["w4"] * E4  # noqa: E731   (both planes = two 4-bit passes)
     words = Qb.size(Qb.ops[C["first"]]["output"])
     e_cheap = (pj(r["cheap"]) + words * E_WORD) * 1e-6
     e_esc = (pj(r["esc"]) + words * E_WORD) * 1e-6
@@ -125,7 +130,7 @@ def study(width, D, a):
 
     int8_ok = ok(logits(build(), Xt), yt)
     out = dict(tag=tag, layers=names, n_val=len(yv), n_test=len(yt), int8_val=ref, int8_test=float(int8_ok.mean()),
-               int8_uJ=e8, static=static, cascade_sweep=sweep, reuse_words=int(words), targets=[])
+               int8_uJ=e8, int8_only_rel=E8_ONLY / E8, static=static, cascade_sweep=sweep, reuse_words=int(words), targets=[])
     for eps in TARGETS:
         s = min((c for c in static if c["val"] >= ref - eps - 1e-12), key=lambda c: (c["uJ"], -c["val"]))
         cand = [c for c in sweep if c["val"] >= ref - eps - 1e-12]
@@ -140,6 +145,17 @@ def study(width, D, a):
                                     rel_energy=(e_cheap + float(esc.mean()) * e_esc) / e8),
                        cascade_vs_int8=paired(c_ok, int8_ok), cascade_vs_static=paired(c_ok, s_ok))
         out["targets"].append(row)
+    t = out["targets"][0]
+    keeps = lambda v: v["ci95_pp"][0] > -MARGIN_PP  # noqa: E731
+    if "cascade" not in t:
+        out["verdict"] = "cascade never reaches INT8 on the validation set"
+    else:
+        c, s = t["cascade"], t["static"]
+        reasons = []
+        if not keeps(t["cascade_vs_int8"]): reasons.append("it does not keep INT8 accuracy")
+        if keeps(t["static_vs_int8"]) and s["rel_energy"] <= c["rel_energy"]: reasons.append("a static model keeps it for less energy")
+        if c["rel_energy"] >= E8_ONLY / E8: reasons.append("INT8 on the INT8-only chip needs less energy")
+        out["verdict"] = "cascade is worth it" if not reasons else "cascade is NOT worth it: " + "; ".join(reasons)
     return out
 
 
@@ -161,7 +177,7 @@ def report(R):
             else:
                 row += "not reached | | | | | |"
             L.append(row)
-        L.append("")
+        L += ["", f"INT8 on the INT8-only chip: {r['int8_only_rel']:.2f}x on this scale. **Verdict: {r['verdict']}.**", ""]
     return "\n".join(L)
 
 
