@@ -39,3 +39,4 @@ commits got new hashes; content, order and subject lines are unchanged. Find a c
 | `d9c2eb8` | `release/v0.6.0-rc` | docs: commit table for the audit, board steps warn about old bitstreams |
 | `c2128f7` | `release/v0.6.0-rc` | fix(sdk): NPU driver, legacy backend and self-tests work on the chip with the NPU v2 |
 | `5d6a784` | `release/v0.6.0-rc` | fix(sim/fw): the built-in image tests the array that is there |
+| `d4784c8` | `release/v0.6.0-rc` | docs: record FW-6 (self-tests on the NPU v2 chip) |
