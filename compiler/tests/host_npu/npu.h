@@ -4,6 +4,7 @@
 #ifndef NPU_H
 #define NPU_H
 #include <stdint.h>
+int npu_is_legacy(void);
 void npu_load_weight_row(int buf, int row, int8_t w0, int8_t w1, int8_t w2, int8_t w3);
 void npu_set_activations(int buf, int8_t a0, int8_t a1, int8_t a2, int8_t a3);
 void npu_set_bias(int buf, int col, int32_t bias);

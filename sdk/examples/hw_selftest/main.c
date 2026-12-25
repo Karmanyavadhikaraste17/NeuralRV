@@ -2,7 +2,7 @@
  * hw_selftest - checks the Dec 2026 RTL additions from C:
  *   1. byte / halfword stores to GPIO, SEG7, TIMER (AXI WSTRB honoured)
  *   2. illegal-instruction trap (mcause 2, mepc = faulting instruction)
- *   3. NPU-done interrupt through the PLIC-lite (TIMER+0x100) -> MEIP
+ *   3. NPU-done interrupt through the PLIC-lite (TIMER+0x100) -> MEIP, on the legacy array and on the NPU v2
  *   4. DMA-done interrupt through the PLIC-lite
  *   5. UART sticky error flags are write-1-to-clear
  *      (simulation: feed >8 RX bytes without reading -> OVERRUN)
@@ -12,6 +12,7 @@
  */
 #include <stdio.h>
 #include <neuralrv.h>
+#include <nrv_vmm.h>
 
 static unsigned g_fail;
 static void check(const char *what, int ok)
@@ -37,8 +38,11 @@ static void on_ext(void)
     uint32_t p = nrv_irq_ext_pending() & nrv_irq_ext_enabled();
     g_ext_seen |= p;
     g_ext_irqs++;
-    if (p & NRV_IRQ_SRC_NPU)
+    if (p & NRV_IRQ_SRC_NPU) {
+        if (nrv_vmm_present())
+            NRV_VMM_REG(NRV_STATUS) = NRV_ST_DONE;      /* the NPU v2 holds its line until this */
         nrv_irq_ext_clear(NRV_IRQ_SRC_NPU);
+    }
     if (p & NRV_IRQ_SRC_DMA)
         NRV_DMA_STATUS = NRV_DMA_STATUS_DONE_Msk;   /* W1C, drops the level */
 }
@@ -89,6 +93,8 @@ int main(void)
     static const int8_t x[4] = {5, -6, 7, -8};
     int32_t y[4];
     nrv_npu_tile4(W, x, 0, y);
+    if (nrv_vmm_present())                              /* the driver polls; run its job once more with the interrupt */
+        NRV_VMM_REG(NRV_CTRL) = NRV_CTRL_START | NRV_CTRL_CLEAR_ACC | NRV_CTRL_IRQ_EN;
     for (volatile int i = 0; i < 200 && !(g_ext_seen & NRV_IRQ_SRC_NPU); i++) {
     }
     check("NPU done raised MEIP", (g_ext_seen & NRV_IRQ_SRC_NPU) != 0);

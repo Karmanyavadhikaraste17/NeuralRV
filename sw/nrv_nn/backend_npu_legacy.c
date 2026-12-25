@@ -10,6 +10,7 @@
  * 4x4 tile; this backend ping-pongs the two buffers (stage B while A computes).
  * The NPU has no 4-bit mode, so packed INT4 / bit-plane nibbles are sign-extended
  * to int8 while staging the tile (correct, but no energy benefit on this NPU).
+ * On a chip with the NPU v2 in slot 4 it computes in C; use libnrv (sw/nrv) or nrv_vmm.h there.
  */
 #ifdef NRV_USE_NPU
 #include "nrv_nn.h"
@@ -54,6 +55,16 @@ static void npu_stage(int buf, const nrv_wsrc_t *s, const int8_t *x, int r0, int
 static void npu_matvec(const nrv_wsrc_t *s, const int8_t *x, int32_t *acc)
 {
     const int K = s->cols, kt = (K + 3) / 4;
+    static signed char legacy = -1;
+    if (legacy < 0) legacy = (signed char)npu_is_legacy();
+    if (!legacy) {                                         /* a chip with the NPU v2: right and slow instead of wrong */
+        for (int r = 0; r < s->rows; r++) {
+            int32_t a = 0;
+            for (int c = 0; c < K; c++) a += (int32_t)wsrc_get(s, r, c) * x[c];
+            acc[r] = a;
+        }
+        return;
+    }
     for (int r0 = 0; r0 < s->rows; r0 += 4) {
         int32_t a4[4] = {0, 0, 0, 0};
         npu_stage(0, s, x, r0, 0);

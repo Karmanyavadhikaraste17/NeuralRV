@@ -106,6 +106,18 @@ guard irq_stress irq_stress "-DNRV_NO_MRET_PAD" "IRQ STRESS PASSED" "5 interrupt
 guard nrv_guards-1 nrv_guards "-DPART=1" "NRV GUARDS PASSED" "DMA and weight memory shared with libnrv, timer restarted in its callback"
 guard nrv_guards-2 nrv_guards "-DPART=2" "NRV GUARDS PASSED" "buffer of a float matrix used again"
 
+# the self-tests and the legacy NPU backend on the chip with the NPU v2 (they used the legacy registers there until 25 Dec 2026)
+on_v2() {  # app dir cycles pass-text plusargs
+  local log="$LOG/$2-on_v2.log"
+  if NRV_NPU_V2=1 bash "$HERE/run_example.sh" "$B/$2/$1.imem.hex" "$3" ${5:-} > "$log" 2>&1 && grep -q "$4" "$log"; then echo "PASS  $2 (SoC built with NRV_NPU_V2)"
+  else echo "FAIL  $2 on NRV_NPU_V2 (see $log)"; fail=$((fail+1)); fi
+}
+if [ "${SKIP_NPU_V2:-0}" != 1 ]; then
+  on_v2 hw_selftest hw_selftest 3000000 "HW SELFTEST PASSED" +uart_in=0123456789ABCDEF
+  on_v2 npu_matvec_selftest npu_matvec_selftest 3000000 "self-test PASSED"
+  on_v2 dht_anomaly dht_anomaly-npu 8000000 "GOLDEN CHECK PASSED"
+fi
+
 # NPU v2 (adaptive VMM) SoC build: same RTL with `define NRV_NPU_V2
 if [ "${SKIP_NPU_V2:-0}" != 1 ]; then
   name=vmm_adaptive_demo

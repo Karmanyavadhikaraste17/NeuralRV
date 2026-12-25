@@ -11,6 +11,8 @@
  *  CPU, so the driver polls. Results are pre-filled with a sentinel so a command
  *  that silently did nothing is reported as ::NRV_NPU_ERR_NO_RESULT.
  *
+ * On a chip with the NPU v2 (NRV_NPU_V2) the same functions run the job as a W8A8 job of that array; bias is added by the CPU.
+ *
  * The generic nrv_npu_matvec() tiles any M x K INT8 matrix into 4x4 blocks and
  * accumulates partial sums in INT32 on the CPU; nrv_npu_matvec_ref() is the
  * bit-exact CPU reference used by the self-test example.
@@ -30,7 +32,8 @@ extern "C" {
 typedef enum {
     NRV_NPU_OK = 0,
     NRV_NPU_ERR_TIMEOUT = -1,    /**< engine never went idle */
-    NRV_NPU_ERR_NO_RESULT = -2   /**< no OUT area was written by the engine */
+    NRV_NPU_ERR_NO_RESULT = -2,  /**< no OUT area was written by the engine */
+    NRV_NPU_ERR_SIZE = -3        /**< the chip has an NPU v2 that is not 4x4: use libnrv */
 } nrv_npu_status_t;
 
 /** Reset driver state (call once). */

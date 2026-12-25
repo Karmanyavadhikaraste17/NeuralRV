@@ -13,6 +13,11 @@
 
 #include "npu.h"
 
+int npu_is_legacy(void) {
+    NPU_WEIGHT(0, 0) = 0;                        /* read-only in v2, which returns its ID "NRV2" here */
+    return NPU_WEIGHT(0, 0) != 0x4E525632u;
+}
+
 /**
  * @brief Load four INT8 weights into a specific row of an NPU SRAM buffer.
  *

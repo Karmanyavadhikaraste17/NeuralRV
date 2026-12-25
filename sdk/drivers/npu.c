@@ -1,9 +1,13 @@
 /**
  * @file npu.c
  * @brief 4x4 systolic NPU driver (see nrv_npu.h for the programming model).
+ *
+ * Slot 4 holds either the legacy array or the NPU v2 (RTL macro NRV_NPU_V2). Their registers have nothing in common, so the
+ * driver looks which one is there and runs the same 4x4 job on it.
  */
 #include <stddef.h>
 #include "nrv_npu.h"
+#include "nrv_vmm.h"
 #include "nrv_timer.h"
 #include "neuralrv_regs.h"
 
@@ -21,9 +25,46 @@ static uint32_t pack4(const int8_t v[4])
            ((uint32_t)(uint8_t)v[2] << 16) | ((uint32_t)(uint8_t)v[3] << 24);
 }
 
+enum { ARRAY_UNKNOWN, ARRAY_LEGACY, ARRAY_V2, ARRAY_V2_OTHER_SIZE };
+
+/* Offset 0 is a weight word of the legacy array and the read-only ID of v2. It is cleared for the test, so that a weight that looks
+ * like the ID cannot be mistaken for it. */
+static int which_array(void)
+{
+    static uint8_t kind;
+    if (kind == ARRAY_UNKNOWN) {
+        uint32_t weight = NPU_WORD(0);
+        NPU_WORD(0) = 0;
+        if (nrv_vmm_present()) {
+            kind = (NRV_VMM_REG(NRV_INFO) >> 24) == NRV_NPU_DIM ? ARRAY_V2 : ARRAY_V2_OTHER_SIZE;
+        } else {
+            kind = ARRAY_LEGACY;
+            NPU_WORD(0) = weight;
+        }
+    }
+    return kind;
+}
+
+static nrv_npu_status_t tile4_v2(const int8_t W[NRV_NPU_DIM][NRV_NPU_DIM], const int8_t x[NRV_NPU_DIM],
+                                 const int32_t *bias, int32_t y[NRV_NPU_DIM])
+{
+    uint32_t w[NRV_NPU_DIM], xw = pack4(x);
+    for (uint32_t r = 0; r < NRV_NPU_DIM; r++)
+        w[r] = pack4(W[r]);
+    nrv_vmm_write_wmem(0, w, NRV_NPU_DIM);
+    nrv_vmm_write_xmem(0, &xw, 1);
+    const nrv_vmm_job_t job = {.kt = 1, .rows_a = 0xF, .nout_a = NRV_NPU_DIM};
+    if (nrv_vmm_run(&job, NULL))
+        return NRV_NPU_ERR_TIMEOUT;
+    for (int r = 0; r < NRV_NPU_DIM; r++)
+        y[r] = nrv_vmm_acc(r) + (bias ? bias[r] : 0);
+    return NRV_NPU_OK;
+}
+
 void nrv_npu_init(void)
 {
-    NRV_NPU_STATUS = NRV_NPU_STATUS_OVERFLOW_Msk;       /* clear sticky overflow */
+    if (which_array() == ARRAY_LEGACY)
+        NRV_NPU_STATUS = NRV_NPU_STATUS_OVERFLOW_Msk;       /* clear sticky overflow */
 }
 
 static int npu_wait_done(uint32_t done_before)
@@ -39,6 +80,11 @@ static int npu_wait_done(uint32_t done_before)
 nrv_npu_status_t nrv_npu_tile4(const int8_t W[NRV_NPU_DIM][NRV_NPU_DIM], const int8_t x[NRV_NPU_DIM],
                                const int32_t *bias, int32_t y[NRV_NPU_DIM])
 {
+    switch (which_array()) {
+    case ARRAY_V2: return tile4_v2(W, x, bias, y);
+    case ARRAY_V2_OTHER_SIZE: return NRV_NPU_ERR_SIZE;
+    default: break;
+    }
     const uint32_t b = 0;                               /* buffer A */
     for (uint32_t r = 0; r < NRV_NPU_DIM; r++) {
         NPU_WORD(b + OFF_W(r)) = pack4(W[r]);
@@ -98,10 +144,14 @@ void nrv_npu_matvec_ref(const int8_t *W, const int8_t *x, const int32_t *bias,
 
 uint64_t nrv_npu_perf_active(void)
 {
+    if (which_array() != ARRAY_LEGACY)
+        return NRV_VMM_REG(NRV_CNT_SEQ_CYC);
     return ((uint64_t)NRV_NPU_PERF_ACTIVE_HI << 32) | NRV_NPU_PERF_ACTIVE_LO;
 }
 
 uint64_t nrv_npu_perf_load(void)
 {
+    if (which_array() != ARRAY_LEGACY)
+        return 0;                                       /* included in the active cycles */
     return ((uint64_t)NRV_NPU_PERF_LOAD_HI << 32) | NRV_NPU_PERF_LOAD_LO;
 }

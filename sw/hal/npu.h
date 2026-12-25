@@ -25,6 +25,13 @@
 #include "soc.h"
 
 /**
+ * @brief 1 if slot 4 holds this (legacy) array, 0 if it holds the NPU v2, whose registers are different.
+ *
+ * Call it before weights are loaded: it clears weight row 0 of buffer A.
+ */
+int npu_is_legacy(void);
+
+/**
  * @brief Load one row of 4 packed INT8 weights into an NPU SRAM buffer.
  *
  * Packs four 8-bit weight values into a single 32-bit word and stores it
