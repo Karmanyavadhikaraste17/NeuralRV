@@ -106,7 +106,10 @@ module csr #(
     // Trap assertion and target address formulation
     assign trap_take   = any_interrupt | is_exception;
     assign mret_take   = mret_exec;
-    assign trap_target = mret_exec ? mepc : {mtvec[31:2], 2'b00}; // Direct vectored alignment
+    // FIX (25 Dec 2026): mepc was preferred when an interrupt was taken on MRET itself (possible only with
+    // MIE = 1 at MRET). The state changed as for a trap but execution went to mepc: the interrupt was lost
+    // and MIE stayed 0. Test: sim/soc_directed (irq_on_mret).
+    assign trap_target = trap_take ? {mtvec[31:2], 2'b00} : mepc; // direct mode
 
     // -------------------------------------------------------------------------
     // CSR Atomic Update Value Computation
