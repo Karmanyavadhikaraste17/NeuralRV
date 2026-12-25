@@ -63,6 +63,10 @@ static void uart_rx_isr(void)
             s_head = next;
         }
     }
+    /* one handler serves UART, NPU and DMA: a source nobody clears would interrupt for ever */
+    uint32_t others = nrv_irq_ext_pending() & nrv_irq_ext_enabled() & ~NRV_IRQ_SRC_UART;
+    if (others)
+        nrv_irq_ext_enable(nrv_irq_ext_enabled() & ~others);
 }
 
 int nrv_uart_available(void)
@@ -106,7 +110,7 @@ void nrv_uart_rx_irq_enable(void)
     s_irq_mode = 1;
     nrv_irq_attach(NRV_IRQ_EXTERNAL, uart_rx_isr);
     nrv_irq_enable(NRV_IRQ_EXTERNAL);
-    nrv_irq_global_enable();
+    nrv_irq_allow();
 }
 
 void nrv_uart_rx_irq_disable(void)

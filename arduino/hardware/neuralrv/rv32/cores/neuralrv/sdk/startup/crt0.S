@@ -109,6 +109,7 @@ __nrv_trap_entry:
     csrr    a1, mepc
     mv      a2, sp
     call    nrv_trap_dispatch
+    csrci   mstatus, 8              /* a handler may have enabled interrupts: not while mepc is set */
     csrw    mepc, a0
     lw      ra,  0(sp)
     lw      t0,  4(sp)
@@ -131,5 +132,7 @@ __nrv_trap_entry:
 #ifndef NRV_NO_MRET_PAD
     nop                             /* RTL before 25 Dec 2026 executes the word after mret */
     nop
+#else
+    li      t0, -1                  /* tests: visible at once if the CPU executes the word behind MRET */
 #endif
     .size   __nrv_trap_entry, . - __nrv_trap_entry

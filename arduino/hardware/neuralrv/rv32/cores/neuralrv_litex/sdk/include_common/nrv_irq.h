@@ -81,6 +81,12 @@ void nrv_trap_attach(nrv_trap_handler_t fn);
 /** Number of interrupts serviced since reset (debug aid). */
 extern volatile uint32_t nrv_irq_count;
 
+/** Interrupt handlers running now (0 in the main program). */
+extern volatile uint32_t nrv_irq_nesting;
+/** Like nrv_irq_global_enable(), but leaves interrupts off inside a handler: drivers call this, so that starting
+ *  a timer from its own callback does not nest handlers. */
+static inline void nrv_irq_allow(void) { if (!nrv_irq_nesting) nrv_irq_global_enable(); }
+
 /** C trap dispatcher called by the assembly vector in crt0.S. */
 uint32_t nrv_trap_dispatch(uint32_t mcause, uint32_t mepc, uint32_t *regs);
 

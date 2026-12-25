@@ -9,6 +9,7 @@
 #include "neuralrv_regs.h"
 
 volatile uint32_t nrv_irq_count;
+volatile uint32_t nrv_irq_nesting;
 
 static nrv_irq_handler_t s_timer_handler;
 static nrv_irq_handler_t s_ext_handler;
@@ -54,6 +55,7 @@ uint32_t nrv_trap_dispatch(uint32_t mcause, uint32_t mepc, uint32_t *regs)
     if (mcause & 0x80000000u) {
         uint32_t code = mcause & 0x7FFFFFFFu;
         nrv_irq_count++;
+        nrv_irq_nesting++;
         if (code == NRV_IRQ_TIMER) {
             if (s_timer_handler)
                 s_timer_handler();
@@ -65,6 +67,7 @@ uint32_t nrv_trap_dispatch(uint32_t mcause, uint32_t mepc, uint32_t *regs)
             else
                 nrv_irq_disable(NRV_IRQ_EXTERNAL);
         }
+        nrv_irq_nesting--;
         return mepc;
     }
 

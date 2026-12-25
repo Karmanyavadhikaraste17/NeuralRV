@@ -103,7 +103,7 @@ void nrv_timer_periodic(uint32_t period_us, nrv_timer_cb_t cb)
     nrv_timer_set_compare(s_next);
     nrv_irq_attach(NRV_IRQ_TIMER, timer_isr);
     nrv_irq_enable(NRV_IRQ_TIMER);
-    nrv_irq_global_enable();
+    nrv_irq_allow();
 }
 
 uint32_t nrv_timer_ticks(void)

@@ -56,6 +56,7 @@ __nrv_trap_entry:
     csrr    a1, mepc
     mv      a2, sp
     call    nrv_trap_dispatch
+    csrci   mstatus, 8              /* a handler may have enabled interrupts: not while mepc is set */
     csrw    mepc, a0
     lw      ra,  0(sp)
     lw      t0,  4(sp)

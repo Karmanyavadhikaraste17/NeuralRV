@@ -6,7 +6,7 @@
  * SRC_STRIDE/DST_STRIDE bytes between rows. nrv_dma_copy() splits any length into
  * 255-word bursts. The engine can also be started with the custom-0 `npu.start`
  * instruction (NRV_DMA_START) and waited for with `npu.wait` (NRV_DMA_WAIT), which
- * stalls the core until DONE & IRQ_EN.
+ * waits until DONE & IRQ_EN; interrupts are still taken.
  *
  * @note The L1 D-caches are write-through, no-write-allocate and NOT coherent with
  * the DMA: after a DMA writes memory the CPU may still hold stale lines for the
@@ -26,7 +26,8 @@ extern "C" {
 
 #define NRV_DMA_MAX_BURST 255u
 
-/** Copy @p words 32-bit words (word-aligned addresses). Blocking. Returns 0 or -1 on timeout. */
+/** Copy @p words 32-bit words (word-aligned addresses). Blocking. Returns 0, -1 on timeout, -2 on a bus
+ *  error (unmapped address, or a burst to a peripheral: those take single words only). */
 int nrv_dma_copy(void *dst, const void *src, size_t words);
 /** Fill @p words words at @p dst with the word at @p src (source address fixed). */
 int nrv_dma_fill(void *dst, const uint32_t *src, size_t words);
@@ -42,7 +43,7 @@ static inline int nrv_dma_busy(void) { return (NRV_DMA_STATUS & NRV_DMA_STATUS_B
 #define NRV_DMA_START(src, dst, cfg) \
     __asm__ volatile(".insn s 0x0B, 0, %1, %2(%0)" \
                      :: "r"((uint32_t)(uintptr_t)(src)), "r"((uint32_t)(uintptr_t)(dst)), "i"(cfg) : "memory")
-/** Stall until the DMA-done interrupt line (DONE & IRQ_EN) is high. */
+/** Wait until the DMA-done interrupt line (DONE & IRQ_EN) is high. */
 #define NRV_DMA_WAIT() __asm__ volatile(".insn s 0x0B, 1, x0, 0(x0)" ::: "memory")
 /** npu.swap pulse (decoded, not connected in the SoC). */
 #define NRV_NPU_SWAP() __asm__ volatile(".insn s 0x0B, 2, x0, 0(x0)" ::: "memory")
