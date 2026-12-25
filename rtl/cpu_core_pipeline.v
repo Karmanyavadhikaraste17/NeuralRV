@@ -378,8 +378,10 @@ module cpu_core_pipeline #(
     reg [31:0] idex_pred_target;
     reg        idex_csr_we, idex_is_mret, idex_is_ecall, idex_illegal;
     reg        idex_is_wfi;
+    reg        idex_is_ebreak;
     // WFI = SYSTEM, funct12 0x105, rs1 = rd = 0 (decoded here; control_unit treats it as a NOP)
     wire       id_is_wfi = (id_instr == 32'h1050_0073);
+    wire       id_is_ebreak = (id_instr == 32'h0010_0073);   // the decoder treats it as an ECALL; only mcause differs
 
     // Load-Use Hazard Detection:
     // If the instruction currently in EX stage is a load and its destination register matches
@@ -423,6 +425,7 @@ module cpu_core_pipeline #(
             idex_illegal           <= 1'b0;
             idex_npu_start_trigger <= 1'b0;
             idex_npu_swap_trigger  <= 1'b0;
+            idex_is_ebreak         <= 1'b0;
             idex_is_wfi            <= 1'b0;
         end else if (!stall_idex_exmem) begin
             // mret_take (fix, 25 Dec 2026): without it the instruction behind MRET, already in ID,
@@ -474,6 +477,7 @@ module cpu_core_pipeline #(
                 idex_npu_start_trigger <= id_npu_start_trigger & id_valid;
                 idex_npu_swap_trigger  <= id_npu_swap_trigger & id_valid;
                 idex_is_wfi            <= id_is_wfi & id_valid;
+                idex_is_ebreak         <= id_is_ebreak;
             end
         end else begin
             // Pipeline Stalled: If WB stage is writing to a register needed in ID/EX,
@@ -602,7 +606,7 @@ module cpu_core_pipeline #(
     wire        wake_pending;     // |(mip & mie) from the CSR unit (WFI wake-up)
     wire [31:0] csr_wdata_in = idex_funct3[2] ? {27'd0, idex_rs1_a} : fwd_rs1;
     // Synchronous exceptions: ECALL from M-mode = 11, illegal instruction = 2 (added Dec 2026)
-    wire [3:0]  ex_cause     = idex_illegal ? 4'd2 : idex_is_ecall ? 4'd11 : 4'd0;
+    wire [3:0]  ex_cause     = idex_illegal ? 4'd2 : !idex_is_ecall ? 4'd0 : idex_is_ebreak ? 4'd3 : 4'd11;
 
     csr #(.HART_ID(HART_ID)) u_csr (
         .clk(gclk),
