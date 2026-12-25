@@ -31,16 +31,16 @@ One page to steer the project. Last update: 25 Dec 2026. Findings: [`docs/audit/
 | 7 | `fix/redteam-round2` | Corrections after the second Red Team review | READY in simulation |
 | 8 | `perf/litex-policy-linkorder` | INT4 coupling rule, results over 6 link orders | READY |
 | 9 | `audit/full-review` | Reports, this file | READY |
-| - | `exp/kws-static-vs-cascade` | P2 decision experiment | Script only; needs the dataset |
+| 10 | `release/v0.6.0-rc` | All of the above, plus the script for the P2 decision (ML-1) | After green CI and Quartus runs 8 and 9 |
 
-`release/v0.6.0-rc` holds all of them and the KWS script. **Condition for a release: Quartus runs 8 and 9 meet timing.**
+**Condition for a release: CI green on GitHub, and Quartus runs 8 and 9 meet timing.** Only the owner merges into `main`.
 
 ## Board week
 
 0. **Never use a bitstream of runs 1 to 7.**
 1. Quartus **run 8**: NPU v2.1, 25 MHz, `CACHE_SETS` 16. **Run 9**: legacy NPU, 25 MHz. Keep the `.rpt` summaries in
    `docs/reports/quartus/`, with the commit. Later: **run 10**, NPU v2.1 with `CACHE_SETS=256`; **run 11**, legacy NPU at 50 MHz.
-2. With run 8: `hw_selftest` -> `NRV OK`. Then `tests/irq_stress` -> `IRQ STRESS PASSED`, `tests/nrv_guards` (PART 1, 2).
+2. With run 8: the built-in image -> `NRV OK`, `hw_selftest` -> `HW SELFTEST PASSED`. Then `tests/irq_stress` -> `IRQ STRESS PASSED`, `tests/nrv_guards` (PART 1, 2).
 3. `nrv_hello` -> `y[0] = -6111, y[31] = -252`; `nrv_cookbook` PART 1 to 5; `nrv_pragma` with NRVCC 0 and 1 (equal checksums).
 4. **Run 12** with the `NRV_BOARD_I2C` lines: does the marker pin fit (SOC-5)? Then `energy_bench`, jobs 1 to 3, C and array.
 5. Save each UART log in `docs/reports/board/`.

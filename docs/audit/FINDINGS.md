@@ -2,7 +2,7 @@
 
 Phase 1 of the review of v0.5.0 (25 Dec 2026). Built from 16 domain reports and two Red Team reviews (`phase0/18-red-team.md`, `REDTEAM_FIXES.md`); duplicates merged.
 Severity: **P0** wrong results, hang or security; **P1** wrong under realistic conditions, or a false public claim; **P2** limited; P3 cosmetic (not listed).
-"Proof" names a test that failed before and passes now. Commits are on the branches listed in `../../PROGRAMME.md`.
+"Proof" names a test that failed before and passes now. Commits are listed with branch and subject in [`COMMITS.md`](COMMITS.md).
 
 ## Fixed
 

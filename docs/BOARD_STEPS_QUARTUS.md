@@ -1,5 +1,8 @@
 # DE2-115 bring-up with Quartus Prime 24.1 Lite (do this on your own PC)
 
+> **Never load a bitstream of runs 1 to 7.** Their RTL has three serious CPU and bus faults (`docs/audit/FINDINGS.md`). Compile the current
+> RTL first: run 8 (step 5c, NPU v2.1, 25 MHz) and run 9 (default file, 25 MHz). Order of the board tests: `PROGRAMME.md`, "Board week".
+
 Nothing in this file has been run by the Phase-1 audit: Quartus is not
 available in the audit environment. Every step below is what *you* run, with
 what to look for. Write the numbers you get into the "Results" table at the end
@@ -36,7 +39,7 @@ scripts/run_regression.sh      # must end with "0 failed"
 1. `File > Open Project > synth/NeuralRV_DE2_115.qpf`.
 2. `Assignments > Settings > General`: top-level entity must be
    **`fpga_top_pipeline`** (the old `fpga_top_de2_115` no longer exists).
-3. `Assignments > Settings > Files`: 39 files from `../rtl/`, nothing from
+3. `Assignments > Settings > Files`: 50 files from `../rtl/` (9 of them in `npu_v2/`), nothing from
    `archive/`, plus `NeuralRV_DE2_115.sdc` under Timing Analyzer.
 4. `Assignments > Settings > Compiler Settings > Verilog HDL Input`:
    macro `NEURALRV_USE_ALTPLL=1` must be listed (it comes from the .qsf).
@@ -69,7 +72,7 @@ Look for:
   - If setup fails: `Report Top Failing Paths` (100 paths), note the
     From/To registers and compare with `docs/TIMING_REPORT.md` §3.
 
-## 4. 50 MHz (supported for the legacy-NPU build since 19 Dec 2026)
+## 4. 50 MHz (met by older RTL with the legacy NPU; to be confirmed as run 11)
 In `synth/NeuralRV_DE2_115.qsf` change
 ```
 set_parameter -name CLK_HZ 25000000
@@ -81,7 +84,7 @@ the margin.
 
 Rule: use the highest CLK_HZ whose slow-85C setup slack is positive for the
 board, and tell the software side (`make CLK_HZ=...`, `sw/hal/soc.h` `CLK_HZ`).
-Measured (Results table): legacy NPU 25 MHz +12.7 ns, **50 MHz +1.7 ns (supported)**;
+Measured (Results table): legacy NPU 25 MHz +12.7 ns, 50 MHz +1.7 to +2.5 ns (older RTL);
 NPU v2.0 25 MHz +12.0 ns (Fmax 42.6 MHz, keep 25 MHz).
 
 ## 5. Program the board
