@@ -46,32 +46,14 @@ PC `0x0000_0000` and run the same image. Code must park hart 1:
 
 The data side **cannot** read IMEM. A data load from `0x0000_xxxx` goes to S0 (DMEM).
 
-## 3. The DMEM "rodata mirror" (important for the linker script)
+## 3. How constants reach the data memory
 
-`.rodata` and the load image of `.data` are linked into IMEM addresses
-(`0x0000_xxxx`), but the CPU reads them with *data* loads, which go to DMEM.
-This only works because DMEM is pre-loaded with the same firmware image:
+IMEM is fetch-only: a data load never sees it. The SDK, Arduino and `sw/` linker scripts put `.rodata` and `.data` into
+DMEM at `0x2000_0000`; code generated at build time (`sdk/tools/nrv_image.py`, called from `crt0.S`) writes their
+initial values there before `main()`. With `DINIT=0` the image `<app>.dmem.hex` must be preloaded instead
+(`DMEM_INIT_HEX` of `soc_top_pipeline`).
 
-* `soc_top_pipeline` parameter `DMEM_INIT_HEX` (defaults to `FIRMWARE_HEX`)
-  initialises DMEM with `$readmemh`. Before Dec 2026 DMEM was uninitialised on
-  the FPGA, so every string constant and `.data` initialiser read garbage on
-  hardware (simulation hid this because the old testbench preloaded DMEM by
-  hand).
-* DMEM is only 32 KB and S0 aliases it: `0x2000_0000`, `0x0000_0000` and
-  `0x3FFF_8000` are all DMEM word 0. Therefore `.data`/`.bss`/stack must not
-  overlap the part of the image that is read as data (`.rodata`, `.data` LMA).
-
-Safe layout used by `sim/fw/link_sim.ld` (and recommended for `sw/link.ld`):
-
-| Region | Address | DMEM offset | Use |
-|---|---|---|---|
-| IMEM | `0x0000_0000`-`0x0000_3FFF` (16 KB) | 0x0000-0x3FFF (mirror) | `.text`, `.rodata`, `.data` LMA |
-| DMEM | `0x2000_4000`-`0x2000_7FFF` (16 KB) | 0x4000-0x7FFF | `.data`, `.bss`, stack (top `0x2000_7FF0`) |
-
-The current `sw/link.ld` declares `DMEM 0x2000_0000, 64K` and puts the stack at
-`0x2001_0000`; only 32 KB exist and `.data` lands on top of the mirrored code.
-It happens not to break small programs, but it is wrong (see "soc.h / link.ld
-changes" in the Phase-1 report).
+DMEM is 32 KB and S0 aliases it: `0x2000_0000`, `0x0000_0000` and `0x3FFF_8000` are all DMEM word 0.
 
 ## 4. Peripheral registers
 

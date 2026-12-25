@@ -41,12 +41,12 @@ for (int n = 0; n < 512; n++) {
 The project consists of eight modules with small interfaces that can be read, tested and shown one by one:
 [`docs/PROJECT_MODULES.md`](docs/PROJECT_MODULES.md).
 
-The hardware research contribution is the **NPU v2.1 adaptive vector-matrix unit**. Every layer first
-runs a cheap 4-bit pass. A hardware confidence unit then decides whether to stop, to escalate to
-full 8-bit precision, or to skip work, based on the top-1/top-2 margin and the current
-energy level. Escalation reuses the cheap pass's partial sums (bit-plane weights,
-`w = 16·hi + lo`), so the 8-bit result costs only the extra low-nibble MACs and is
-**bit-identical to a standard INT8 (W8A8) layer**.
+The hardware research contribution is the **NPU v2.1 adaptive vector-matrix unit**. It computes a layer with 4-bit
+weights first and can add the remaining 4 bits later: the weights are split into planes, `w = 16·hi + lo`, and the
+second pass reuses the sums of the first. The escalated layer is **bit-identical to a standard INT8 (W8A8) layer**
+(arithmetic proven, RTL checked in simulation). A hardware unit can take the decision to stop, escalate or skip from the
+top-1/top-2 margin and an energy level; `sdk/examples/vmm_adaptive_demo` uses it. **In networks compiled by `nrvc` the
+decision is made once per inference, in software, at the network output**, and partial sums are reused in the first bit-plane layer.
 
 ```mermaid
 flowchart LR
@@ -69,7 +69,7 @@ flowchart LR
 | **CPU and SoC** | Own 5-stage RV32IM_Zicsr pipeline (two harts), block-RAM L1 caches, AXI4 crossbar, DMA, interrupts, WFI and a power-management unit |
 | **Accelerators** | Legacy 4x4 INT8 weight-stationary array; NPU v2.1 adaptive VMM with zero-skip, TFLite-exact requantiser and hardware early-exit / escalation |
 | **C on the array** | `libnrv` (matrix, filter, image, CNN, statistics functions) and `nrvcc`, which translates marked C loops; same source on 4x4, 8x8, 16x16 arrays, on LiteX and on a PC |
-| **Software** | `nrvc` ONNX compiler with a bit-exact NumPy golden model, `nrv_nn` kernel library, C SDK with 19 examples, Arduino board package |
+| **Software** | `nrvc` ONNX compiler with a bit-exact NumPy golden model, `nrv_nn` kernel library, C SDK with 21 examples, Arduino board package |
 | **Platforms** | Terasic DE2-115 (Quartus), Verilator/Icarus simulation, LiteX + VexRiscv (DE2-115, Arty A7, simulation) |
 | **Silicon** | SKY130 Tiny Tapeout submission (8x2 tiles) of the adaptive VMM slice |
 | **Models** | Speech Commands keyword spotting (DS-CNN), CWRU bearing-fault detection (1-D CNN), DHT11 anomaly MLP |
@@ -82,24 +82,33 @@ measurements are still to come (see [Project status](#project-status)).
 
 ### Plain C on the 4x4 array (cycles on the RTL, results bit-exact)
 
-| Job | C loops (-O2) | With libnrv | Gain |
-|---|---:|---:|---:|
-| FIR filter, 64 taps, 512 samples | 365,773 | 44,232 | **8.3x** |
-| CNN layer, 16 filters 3x3x8 | 960,478 | 120,321 | **8.0x** |
-| Covariance, 64 samples x 16 | 380,684 | 89,914 | 4.2x |
-| Matrix product, 16x32 by 32x16 | 105,384 | 33,300 | 3.2x |
-| Neural layer, 32 x 64, every weight used once | 24,347 | 18,211 | 1.3x |
+| Job | C, `-O2` | C, `-O3` unrolled | With libnrv | Gain over the faster C |
+|---|---:|---:|---:|---:|
+| CNN layer, 16 filters 3x3x8 | 960,549 | 1,027,798 | 125,443 | **7.7x** |
+| FIR filter, 64 taps, 512 samples | 365,795 | 222,543 | 44,446 | **5.0x** |
+| Covariance, 64 samples x 16 | 380,332 | 336,676 | 89,271 | 3.8x |
+| Matrix product, 16x32 by 32x16 | 113,777 | 78,142 | 33,108 | 2.4x |
+| Neural layer, 32 x 64, every weight used once | 24,369 | 15,462 | 18,524 | **0.8x (C wins)** |
 
+The array pays when weights are used several times. With weights that are used once, the 32-bit bus is the limit and
+well-optimised C is faster. Cycle counts move by up to about 10 % with code placement (512-byte caches).
 All thirteen jobs, first-call costs, the LiteX numbers and the cases where C wins: [`sw/nrv/README.md`](sw/nrv/README.md).
 
-### Keyword spotting on Google Speech Commands v0.02 (12 classes, 5,688 official test clips)
+### Keyword spotting on Google Speech Commands v0.02 (12 classes)
 
 | Model | Weights | MACs | Float | INT8 (bit-exact) | Static W4A8 | Adaptive cascade (threshold 24) |
 |---|---:|---:|---:|---:|---:|---|
-| DS-CNN-64 | 22.6 k | 2.66 M | 94.06 % | **94.06 %** | 93.16 % | **94.03 %** at **0.73x** INT8 MAC energy (11.7 % of clips escalate) |
-| DS-CNN-32 | 7.2 k | 0.82 M | 92.65 % | **92.53 %** | 89.45 % | **92.40 %** at **0.80x** INT8 MAC energy (13.7 % escalate) |
+| DS-CNN-64 | 22.6 k | 2.66 M | 94.06 % | **94.06 %** | 93.16 % | 94.03 % (INT8 on the same clips: 94.07 %), 11.7 % of clips escalate |
+| DS-CNN-32 | 7.2 k | 0.82 M | 92.65 % | **92.53 %** | 89.45 % | 92.40 % (INT8 on the same clips: 92.50 %), 13.7 % escalate |
 
-The cascade recovers the 4-bit accuracy loss while escalating fewer than one clip in six.
+5,688 test clips: 5,171 from the official list (unknown words subsampled) and 517 generated silence clips. The cascade columns use 3,000 of
+them. One training run, weights quantised after training.
+
+**MAC energy of the cascade (estimate):** 0.73x / 0.80x of INT8 on the *same adaptive* chip. Against the smaller
+INT8-only version of the chip it is 0.91x / **1.00x** (both post-route, v2.0). The gain therefore depends on
+whether the chip needs the adaptive datapath anyway. A comparison with the best *static* mixed-precision model is still
+open (`models/kws_dscnn/kws_static_vs_cascade.py`).
+
 The trained DS-CNN-32 runs on the RISC-V RTL in simulation with every logit bit-exact
 (14.6 M cycles per clip in C, 8.1 M with the array through libnrv, 0.33 s at 25 MHz). Details: [`models/kws_dscnn/RESULTS.md`](models/kws_dscnn/RESULTS.md).
 
@@ -115,17 +124,19 @@ All seven Quartus runs: [`docs/QUARTUS_RESULTS.md`](docs/QUARTUS_RESULTS.md).
 ### ASIC slice and coupling study
 
 * **SKY130 Tiny Tapeout slice (v2.0):** full RTL-to-GDS with 0 DRC and 0 LVS errors, about 60 MHz typical.
-  W4A8 costs **0.66x** the energy per MAC of W8A8 (post-layout estimate). v2.1 adds the bit-plane datapath;
+  W4A8 costs **0.66x** the energy per MAC of the INT8-only chip and 0.53x of W8A8 on the same chip (post-layout
+  estimates at full throughput; the SoC reloads weights for every chunk and does not reach that throughput). v2.1 adds the bit-plane datapath;
   three pipelining fixes (v2.1b) bring the slow-corner slack at 50 MHz from −5.13 ns to **−0.52 ns**
   after global routing (typical corner +8.90 ns, about 90 MHz), with every change checked bit-exact.
   See [`asic/README.md`](asic/README.md).
-* **Tight vs loose coupling (LiteX/VexRiscv):** a custom-instruction (CFU) port wins single-use layers by
-  1.5–4x; a DMA bus port wins re-used convolutions by 1.8–2.2x; best whole-model speed-up on CWRU is
-  **2.28x** over software. See [`litex/RESULTS_v2.md`](litex/RESULTS_v2.md).
-* **CWRU bearing faults, 3 seeds:** on the hard split (small model), partial-sum reuse reaches full INT8
-  accuracy in 3/3 seeds at **0.87 ± 0.06x** INT8 MAC energy, against 0.92x for the best static mixed-precision
-  choice; static INT4 never reaches it. The larger model shows no such gain. See
-  [`models/flagship_study/MULTISEED_SUMMARY.md`](models/flagship_study/MULTISEED_SUMMARY.md).
+* **Tight vs loose coupling (LiteX/VexRiscv):** a custom-instruction (CFU) port wins small single-use layers by
+  1.5–4x; a DMA bus port wins wide re-used convolutions by 1.8–2.2x. The two ports are **not equal in size**: 4 multipliers and 1 KB on the
+  CFU, 16 multipliers and 4 KB on the bus. Whole-model results differ by less than the effect of code placement and are being
+  re-measured. See [`litex/RESULTS_v2.md`](litex/RESULTS_v2.md).
+* **CWRU bearing faults, 3 seeds, hard split:** on the small model, partial-sum reuse reaches INT8 accuracy in 3/3 seeds at
+  0.87 ± 0.06x the MAC energy of INT8 on the same chip (1.08x of the INT8-only chip). The best static mix needs 0.92x (difference
+  not significant, n = 3), and a cascade of two separate models needs 0.63x but 1.5x the weight memory. The larger model
+  shows no gain. See [`models/flagship_study/MULTISEED_SUMMARY.md`](models/flagship_study/MULTISEED_SUMMARY.md).
 
 ## Quick start
 
@@ -133,7 +144,7 @@ All seven Quartus runs: [`docs/QUARTUS_RESULTS.md`](docs/QUARTUS_RESULTS.md).
 
 ```bash
 git clone https://github.com/Karmanyavadhikaraste17/NeuralRV.git && cd NeuralRV
-./run_all_tests.sh          # about 8 minutes; suites whose tools are missing are skipped
+./run_all_tests.sh          # about 8 minutes; suites whose tools are missing are skipped and listed
 ```
 
 Requirements: Icarus Verilog 11+, Verilator 5+, Python 3.10+ (`pip install -r requirements.txt`),
@@ -161,7 +172,7 @@ make -C sdk APP=examples/blink sim           # run on the RTL in simulation
 make -C sdk APP=examples/blink flash-jtag    # run on the DE2-115
 ```
 
-Nineteen examples cover GPIO, UART, interrupts, DMA, both NPUs, plain C on the array (`nrv_hello`, `nrv_pragma`,
+Twenty-one examples cover GPIO, UART, interrupts, DMA, both NPUs, plain C on the array (`nrv_hello`, `nrv_pragma`,
 `nrv_cookbook`), sensors over I2C, low-power sleep and complete neural networks: [`sdk/README.md`](sdk/README.md).
 
 ### 3. Compile your own model
@@ -207,7 +218,7 @@ Open `synth/NeuralRV_DE2_115.qpf` in Quartus Prime Lite 24.1 and follow
 | Keyword spotting and CWRU accuracy | Measured on real datasets |
 | Energy per inference | **Estimated** (post-layout per-MAC energy, PowerPlay vectorless) |
 | Board bring-up and INA226 power measurement | Planned (kit and method ready: [`docs/ENERGY_METHOD.md`](docs/ENERGY_METHOD.md)) |
-| Tiny Tapeout v2.1 hardening (DRC/LVS) | Runs in the Tiny Tapeout GitHub Action; target shuttle TTSKY27a |
+| Tiny Tapeout v2.1 hardening (DRC/LVS) | **Not done.** v2.1 has only been placed and globally routed; the GitHub Action must produce the GDS. Target shuttle TTSKY27a |
 
 Full status, evidence and the dated plan to April 2028: [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md).
 Block-by-block detail: [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.md).

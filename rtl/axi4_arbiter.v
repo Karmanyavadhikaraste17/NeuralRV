@@ -209,7 +209,7 @@ module axi4_arbiter #(
     // accepted (AXI4 A3.2.1). The grant used to follow the priorities in every cycle: when the DMA raised
     // AWVALID/ARVALID one cycle after the CPU, the CPU's address was withdrawn, and slaves that had already
     // latched it (timer, UART, PMU) never answered. The CPU then hung for ever, for example with a timer tick
-    // during a libnrv DMA. Test: sim/soc_directed (access_during_dma), sdk/examples/irq_stress.
+    // during a libnrv DMA. Test: sim/soc_directed (access_during_dma), sdk/tests/irq_stress.
     reg        wr_pend;    // address offered, READY still outstanding: keep wr_owner
 
     // Active write master selector: hold granted owner during transaction

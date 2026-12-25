@@ -63,25 +63,29 @@ recomputes every result in C and counts differences.
 
 ## Measured
 
-Cycles on the RTL (Verilator), own SoC, 4x4 array, 32-bit bus. "C loops" are the plain loops at `-O2` with warm
+Cycles on the RTL (Verilator), own SoC, 4x4 array, 32-bit bus. The C columns are the plain loops with warm
 caches. "start" is the call in which the library plans a new shape, "then" every later call.
 Reproduce with `sdk/sim/run_cookbook.sh`; timing moves by a few percent with code placement.
 
-| Job | C loops | start | then | gain | ran on |
-|---|---:|---:|---:|---:|---|
-| neural layer, 32 x 64 | 24,347 | 26,685 | 18,211 | 1.3x | array |
-| matrix product, 16x32 by 32x16 | 105,384 | 55,629 | 33,300 | 3.2x | array |
-| FIR, 64 taps, 512 samples | 365,773 | 61,441 | 44,232 | **8.3x** | array |
-| image filter 5x5, 32x32 pixels | 253,438 | 172,150 | 148,500 | 1.7x | array |
-| image filter 7x7, 32x32 pixels | 406,578 | 192,824 | 169,093 | 2.4x | array |
-| CNN layer, 16 filters 3x3x8 | 960,478 | 162,262 | 120,321 | **8.0x** | array |
-| nearest of 64 vectors, 32-D | 26,721 | 30,371 | 22,164 | 1.2x | array |
-| 8-point transform, 64 blocks | 50,731 | 49,921 | 23,262 | 2.2x | array |
-| covariance, 64 samples x 16 | 380,684 | 107,859 | 89,914 | 4.2x | array |
-| polynomial product, 256 x 64 | 263,994 | 115,775 | 98,819 | 2.7x | array |
-| Q15 FIR, 128 taps, 384 samples | 821,346 | 733,717 | 587,834 | 1.4x | array |
-| Q15 FIR, 16 taps, 256 samples | 72,482 | 90,549 | 76,873 | 0.9x | C (the library declines) |
-| float matrix x vector, 24 x 64 | 1,254,577 | 172,345 | 149,998 | 8.4x | integer C |
+| Job | C `-O2` | C `-O3` unrolled | start | then | gain over `-O2` | over the faster C | ran on |
+|---|---:|---:|---:|---:|---:|---:|---|
+| neural layer, 32 x 64 | 24,369 | 15,462 | 26,839 | 18,524 | 1.3x | **0.8x** | array |
+| matrix product, 16x32 by 32x16 | 113,777 | 78,142 | 55,194 | 33,108 | 3.4x | 2.4x | array |
+| FIR, 64 taps, 512 samples | 365,795 | 222,543 | 61,647 | 44,446 | 8.2x | **5.0x** | array |
+| image filter 5x5, 32x32 pixels | 253,438 | 164,277 | 170,091 | 145,987 | 1.7x | 1.1x | array |
+| image filter 7x7, 32x32 pixels | 406,578 | 254,773 | 190,393 | 166,257 | 2.4x | 1.5x | array |
+| CNN layer, 16 filters 3x3x8 | 960,549 | 1,027,798 | 168,044 | 125,443 | 7.7x | **7.7x** | array |
+| nearest of 64 vectors, 32-D | 26,708 | 17,916 | 30,294 | 21,992 | 1.2x | **0.8x** | array |
+| 8-point transform, 64 blocks | 50,731 | 55,334 | 49,514 | 23,131 | 2.2x | 2.2x | array |
+| covariance, 64 samples x 16 | 380,332 | 336,676 | 107,247 | 89,271 | 4.3x | 3.8x | array |
+| polynomial product, 256 x 64 | 264,005 | 172,028 | 115,669 | 98,720 | 2.7x | 1.7x | array |
+| Q15 FIR, 128 taps, 384 samples | 821,346 | 615,778 | 740,258 | 592,988 | 1.4x | 1.0x | array |
+| Q15 FIR, 16 taps, 256 samples | 72,482 | 57,376 | 90,417 | 76,815 | 0.9x | 0.7x | C (the library declines) |
+| float matrix x vector, 24 x 64 | 1,266,533 | 1,251,356 | 167,188 | 137,976 | 9.2x | 9.1x | integer C |
+
+The second C column is the same source with `-DC_UNROLL` (`-O3 -funroll-loops`). **Known weakness:** the library estimates the
+cost of plain C from the `-O2` column, so for weights that are used once it chooses the array although unrolled C would win. If your
+own loop is compiled with `-O3 -funroll-loops`, measure both.
 
 The same source on LiteX + VexRiscv, where the library also has the custom instruction (CFU): neural layer
 2.5x (CFU), matrix product 5.3x, FIR 10.8x, image filters 2.5x and 3.6x, CNN layer 10.1x, transform 3.3x.

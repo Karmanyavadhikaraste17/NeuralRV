@@ -33,9 +33,7 @@
 
 module cpu_core_pipeline #(
     parameter ID_WIDTH                 = 4,    // AXI transaction ID bit width
-    // The BTB/BHT implementation is fully integrated and can be enabled for speculative
-    // branch execution. By default, it is configured for deterministic not-taken prediction
-    // to guarantee maximum timing margins across target FPGA platforms.
+    // Trains the BTB/BHT only: its prediction is not connected to the fetch stage, so 1 changes nothing but area.
     parameter ENABLE_BRANCH_PREDICTOR = 1'b0,
     parameter CACHE_SETS              = 16,   // Sets per L1 cache instance
     parameter CACHE_WAYS              = 2,    // Ways per L1 cache set
@@ -427,7 +425,7 @@ module cpu_core_pipeline #(
             idex_is_wfi            <= 1'b0;
         end else if (!stall_idex_exmem) begin
             // mret_take (fix, 25 Dec 2026): without it the instruction behind MRET, already in ID,
-            // entered EX and executed after every trap return (sdk/examples/irq_stress).
+            // entered EX and executed after every trap return (sdk/tests/irq_stress).
             if (ex_flush | load_use_hazard | trap_take | mret_take | sleep_stall) begin
                 // Synchronous Bubble Insertion: clear active flags to create a NOP in EX
                 idex_valid             <= 1'b0;

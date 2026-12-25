@@ -3,8 +3,9 @@
  * @brief Machine-mode CSR access helpers.
  *
  * CSRs implemented by rtl/csr.v: mstatus(0x300) mie(0x304) mtvec(0x305)
- * mscratch(0x340) mepc(0x341) mcause(0x342) mip(0x344, read-only).
- * Everything else (mhartid, mtval, mcycle/cycle, minstret, misa ...) reads as 0.
+ * mscratch(0x340) mepc(0x341) mcause(0x342) mip(0x344, read-only), misa(0x301),
+ * mhartid(0xF14), mcycle/minstret and cycle/instret with their high halves (read-only).
+ * Any other CSR (mtval, medeleg, pmp...) reads as 0 and ignores writes, without a trap.
  */
 #ifndef NRV_CSR_H
 #define NRV_CSR_H

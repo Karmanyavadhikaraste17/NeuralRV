@@ -107,8 +107,8 @@ Findings from these numbers:
 * The legacy 4x4 NPU is **slower** than the CPU for these models (3x for the MLP,
   2.7x for the CNN): every 16-MAC tile is staged word by word over MMIO. This is
   the documented memory-wall problem, now measured on real models.
-* The CPU kernels need about 23 instructions per MAC (`instret` 12.4 M for one
-  window = adaptive + full run = 549 k MAC). Faster `nrv_nn` inner loops are the cheapest speed-up.
+* An earlier "23 instructions per MAC" is withdrawn: `minstret` over-counted around MUL and DIV until 25 Dec 2026.
+  Faster `nrv_nn` inner loops are the cheapest speed-up.
 * With the block-RAM caches a larger D-cache is almost free in logic:
   `CACHE_SETS=256` (8 KB/cache, experiment with a modified copy of the RTL)
   ran the full CNN in 11.79 M instead of 15.69 M cycles (-25 %) and the exit path in

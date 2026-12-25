@@ -3,12 +3,33 @@
 All notable changes to NeuralRV. Dates are in 2026. Version numbers follow the
 integration bundles (v1 to v4) used during development.
 
-## [Unreleased]
+## [Unreleased] - 0.6.0
 
-### Fixed
-* **CPU: the instruction behind MRET was executed after every trap return** and overwrote `t0` (`docs/RTL_FIXES.md` G1).
-  Programs with interrupts could give wrong results or restart. Rebuild the bitstream; programs built with the new
-  `crt0.S` are also safe on old bitstreams. New test: `sdk/examples/irq_stress`.
+A hostile review of v0.5.0 (`docs/audit/`) found faults that all green test suites had missed. **Rebuild the FPGA bitstream.**
+
+### Fixed: hardware
+* **The CPU could hang for ever when it accessed timer, UART or PMU during a DMA** (a 1 ms tick together with libnrv was enough).
+* **A store, load or `npu.start` directly in front of a division was repeated** (one UART character came out five times).
+* **The instruction behind MRET was executed after every trap return** and destroyed `t0`.
+* `npu.wait` blocked interrupts, hung without a DMA, and fell through on a second transfer.
+* DMA settings (LENGTH different from CONFIG), bursts to peripherals, stores to placeholder slaves and a DMA soft reset could block the bus.
+  Bus errors now set DMA STATUS flags.
+* An interrupt in the same cycle as MRET was lost; EBREAK reported cause 11; `minstret` over-counted around MUL and DIV and missed MRET.
+
+### Fixed: software
+* `nrvcc`: a repeat loop inside a marked nest multiplied the results.
+* `libnrv`: wrong results with status 0 when the DMA was busy, when the program wrote the weight memory, or after `nrv_fmat_init` on a reused buffer.
+* `nrvc`: padded AveragePool; forms that cannot be compiled correctly are now refused with a reason.
+* Handlers that restart a timer no longer nest without end. CMake builds every example.
+
+### Added
+* `sim/cpu_random` (random programs against an independent RV32IM model), `sim/soc_directed` (28 bus, DMA and trap cases), `sdk/tests`.
+* `sdk/examples/energy_bench` and `tools/energy/ina226_meter`: energy of C against the array with a separate meter.
+* `run_all_tests.sh --strict`; skipped suites are named. `scripts/check_generated.py`.
+
+### Corrected claims
+* libnrv gains are now also given against unrolled C (FIR 5.0x instead of 8.3x; C wins where weights are used once).
+* Cascade energy is also given against an INT8-only chip, where most of the gain disappears. See `papers/CLAIMS_TO_FIX.md`.
 
 ## [0.5.0] - 25 Dec - the array from plain C
 

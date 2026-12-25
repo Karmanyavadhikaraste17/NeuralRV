@@ -13,7 +13,7 @@
  *  Base Address  | End Address   | Peripheral / Memory Block
  * ---------------+---------------+--------------------------------------------
  *  0x0000_0000   | 0x0000_7FFF   | Instruction Memory (IMEM / BootROM, 32 KB)
- *  0x2000_0000   | 0x2000_FFFF   | Data Memory (DMEM BRAM, 64 KB)
+ *  0x2000_0000   | 0x2000_7FFF   | Data Memory (DMEM BRAM, 32 KB)
  *  0x4000_0000   | 0x4FFF_FFFF   | External SDRAM Subsystem (256 MB Space)
  *  0x8000_0000   | 0x8000_0FFF   | GPIO Controller (Direction, In, Out)
  *  0x8000_1000   | 0x8000_1FFF   | UART Controller (115200 Baud, TX/RX FIFO)

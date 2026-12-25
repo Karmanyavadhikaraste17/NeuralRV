@@ -22,7 +22,12 @@
 #ifndef PART
 #define PART 1
 #endif
+/* The C side: -O2 as in most projects, or -DC_UNROLL for the fastest C the compiler makes of the same loops */
+#ifdef C_UNROLL
+#define LOOPS static __attribute__((noinline, optimize("O3", "unroll-loops")))
+#else
 #define LOOPS static __attribute__((noinline, optimize("O2")))
+#endif
 
 /* working memory: the SoC has 32 KB in total */
 #if PART <= 3
