@@ -13,7 +13,7 @@ One page to steer the project. Last update: 25 Dec 2026. Findings: [`docs/audit/
 | D | FPGA bring-up | `synth/`, `docs/BOARD_STEPS_QUARTUS.md` | Not started | `hw_selftest`, `nrv_hello`, `nrv_cookbook` | board |
 | E | Energy with the INA226 | `tools/energy/`, `sdk/examples/energy_bench` | Kit ready, tested on a mock board | Pin fit, then C against array | board, INA226, a 3.3 V ESP32 |
 | F | Paper P1: precision and gating on a tiny array | `papers/P1*` | Draft; claims to correct | EN-2, board energy | LibreLane |
-| G | Paper P2: confidence cascade | `papers/P2*` | **At risk** | ML-1 on the PC first, it decides | PC with the KWS data |
+| G | Paper P2: confidence cascade | `papers/P2*` | **At risk** | ML-1 passed for one of two networks; ML-5 (`kws_big_little.py`) decides the energy claim | PC with the KWS data |
 | H | Paper P3: two couplings | `papers/P3*` | Ports not equal in size; whole models averaged (2.0x) | P3-1, P3-2 | LiteX (Linux) |
 | I | Tiny Tapeout slice | `asic/tt_submission/` | Not submittable | GitHub Action, names | GitHub |
 | J | RTOS | none | Does not exist; now possible | FreeRTOS on hart 0, after D | - |
@@ -61,6 +61,6 @@ Open decisions for the owner are in the phase gate report.
 | Risk | Effect | Counter-measure |
 |---|---|---|
 | Today's RTL misses timing | FPGA table and board plan change | Runs 8 and 9 first at 25 MHz, where older RTL had about 12 ns of slack |
-| A static model beats the cascade (ML-1) | P2 loses its core claim | Run it before any more work on P2; fall back to weight memory or robustness |
+| Two networks beat the cascade on KWS (ML-5), as on CWRU (ML-2) | P2 loses its energy claim | Run it before any more work on P2; fall back to weight memory or robustness |
 | AICAS deadline 13 Apr 2027 for P1 | No board energy by then | Board in January; otherwise submit with post-route numbers only, named as such |
 | One student, ten sub-projects | Nothing finishes | Order: A/D, G decision, F, then the rest |

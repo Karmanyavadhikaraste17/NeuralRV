@@ -1,6 +1,6 @@
 # DRAFT - Hardware-Software Co-Design for Edge AI Quantized Matrix Multiplication on a Pipelined RISC-V SoC: What a Small INT8 Accelerator Really Buys
 
-**Author:** Manav Patel
+**Author:** Manav Sharma
 **Affiliation:** Department of Computer Science & Engineering
 **Testbed:** NeuralRV SoC - 5-stage RV32IM_Zicsr + 4x4 INT8 weight-stationary NPU
 **Target hardware:** Terasic DE2-115 (Cyclone IV E EP4CE115F29C7) - *not yet re-compiled after the Dec 2026 fixes*

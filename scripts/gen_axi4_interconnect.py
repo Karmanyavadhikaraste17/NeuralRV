@@ -256,7 +256,7 @@ module axi4_interconnect #(
 
 endmodule
 """
-    with open(out, "w") as f:
+    with open(out, "w", newline="\n") as f:      # LF on Windows too: check_generated.py compares bytes
         f.write(v)
     print(f"wrote {out} ({N} slaves)")
 
